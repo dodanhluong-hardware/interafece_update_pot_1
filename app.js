@@ -232,8 +232,8 @@ let lastAudioMeterOverload = '';
 const AUDIO_SIGNAL_CONFIRM_SAMPLES = 2;
 const AUDIO_SIGNAL_MISSING_CONFIRM_SAMPLES = 3;
 let audioSignalDiagnostics = createAudioSignalDiagnostics();
-const DB_MIN = -12;
-const DB_MAX = 12;
+const DB_MIN = -18;
+const DB_MAX = 18; // firmware nhận tối đa ±18 dB mỗi dải
 const CHART_H = 30;
 const EQ_MIN_FREQ = 50;
 const EQ_MAX_FREQ_HARD = 20000;
@@ -2824,7 +2824,7 @@ function renderPreampRows(side = 'l') {
         </label>
         <label class="eq-cell">
           <span class="eq-cell-label">Gain</span>
-          <input data-field="gain" data-band="${b.id}" type="number" step="0.1" min="-12" max="12" value="${b.gain.toFixed(1)}" ${typeUsesGain(b.type) ? '' : 'disabled'}>
+          <input data-field="gain" data-band="${b.id}" type="number" step="0.1" min="-18" max="18" value="${b.gain.toFixed(1)}" ${typeUsesGain(b.type) ? '' : 'disabled'}>
         </label>
         <label class="eq-cell">
           <span class="eq-cell-label">Q</span>
@@ -3638,7 +3638,7 @@ function buildGeq(side) {
       <button type="button" class="geq-convert">Chuyển kênh này sang 9 cột</button>
     </div>
     <div class="geq-cols"></div>
-    <p class="system-note">Kéo cột lên để tăng, xuống để giảm (−12 … +12 dB). Mỗi cột là một vùng tần số cố định.</p>`;
+    <p class="system-note">Kéo cột lên để tăng, xuống để giảm (−18 … +18 dB). Mỗi cột là một vùng tần số cố định.</p>`;
   const cols = wrap.querySelector('.geq-cols');
   const inputs = [];
   const values = [];
@@ -3647,7 +3647,7 @@ function buildGeq(side) {
     const col = document.createElement('div');
     col.className = 'geq-col';
     col.innerHTML = `<span class="geq-val">0</span>
-      <div class="geq-track"><input type="range" min="-12" max="12" step="0.5" value="0" data-local="1" aria-label="EQ ${formatGeqFreq(GEQ_FREQS[i])}Hz" /></div>
+      <div class="geq-track"><input type="range" min="-18" max="18" step="0.5" value="0" data-local="1" aria-label="EQ ${formatGeqFreq(GEQ_FREQS[i])}Hz" /></div>
       <span class="geq-f"></span>`;
     const input = col.querySelector('input');
     const valueEl = col.querySelector('.geq-val');
@@ -3724,11 +3724,11 @@ function sanitizeToneCal(raw) {
       return {
         type: TONE_TYPES_ALLOWED.includes(r.type) ? r.type : d.type,
         ...point(r, d),
-        gain: toneNum(r.gain, -12, 12, d.gain, 1),
+        gain: toneNum(r.gain, -18, 18, d.gain, 1),
       };
     }),
-    boost: D.boost.map((row, k) => row.map((d, i) => toneNum(raw?.boost?.[k]?.[i], -12, 12, d, 1))),
-    cut: D.cut.map((row, k) => row.map((d, i) => toneNum(raw?.cut?.[k]?.[i], -12, 12, d, 1))),
+    boost: D.boost.map((row, k) => row.map((d, i) => toneNum(raw?.boost?.[k]?.[i], -18, 18, d, 1))),
+    cut: D.cut.map((row, k) => row.map((d, i) => toneNum(raw?.cut?.[k]?.[i], -18, 18, d, 1))),
     curve: D.curve.map((c, k) => ({
       boost: c.boost.map((d, i) => point(raw?.curve?.[k]?.boost?.[i], d)),
       cut: c.cut.map((d, i) => point(raw?.curve?.[k]?.cut?.[i], d)),
@@ -3771,7 +3771,7 @@ function toneMainParams(k, n) {
   return { fc: Math.round(a.fc * Math.pow(b.fc / a.fc, t)), q: Math.round((a.q + (b.q - a.q) * t) * 100) / 100 };
 }
 
-/* 9 dải đích cho 3 vị trí núm: gain nền + tổng công thức của các núm, giới hạn ±12 dB. */
+/* 9 dải đích cho 3 vị trí núm: gain nền + tổng công thức của các núm, giới hạn ±18 dB. */
 function toneTarget(values) {
   const maxFc = Math.floor(getEqMaxFreq()) - 1;
   return toneCal.layout.map((lay, i) => {
@@ -4055,7 +4055,7 @@ function buildToneCal() {
     <div class="tone-cal-scroll"><table class="tone-cal-table">${head}${layoutRows}</table></div>
     <h4>2. Công thức núm: dB của từng dải khi xoay hết cỡ</h4>
     <div class="tone-cal-scroll"><table class="tone-cal-table">${head}${recipeRows}</table></div>
-    <p class="system-note">Ô tô màu là dải chính của núm. Xoay giữa chừng thì các dải đổi theo tỉ lệ. Nhiều núm cùng tác động một dải thì cộng dồn, tối đa ±12 dB.</p>
+    <p class="system-note">Ô tô màu là dải chính của núm. Xoay giữa chừng thì các dải đổi theo tỉ lệ. Nhiều núm cùng tác động một dải thì cộng dồn, tối đa ±18 dB. Tăng trên +12 dB dễ rè, nên giảm âm lượng kênh để bù.</p>
     <h4>3. Tần số / Q của dải chính theo nấc</h4>${curveTables}
     <p class="system-note">Cột "6 / 4" nghĩa là: hàng Tăng dùng ở nấc 6, hàng Giảm dùng ở nấc 4. Giữa 2 nấc App tự chuyển mượt.</p>`;
   host.querySelectorAll('input, select').forEach((el) => el.addEventListener('change', () => onToneCalChange(el)));
