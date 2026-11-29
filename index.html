@@ -16,7 +16,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./pwa-icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./pwa-icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261130-meter" />
+  <link rel="stylesheet" href="./styles.css?v=20261130-cpu" />
 </head>
 <body class="connection-gate-active">
   <header class="topbar">
@@ -528,6 +528,7 @@
             <h3>Mức ra 3 kênh</h3>
             <p id="meter-note" class="system-note" role="status">Mở mục này khi đã kết nối để xem mức ra.</p>
             <div id="meter-rows" class="meter-rows"></div>
+            <p id="meter-cpu" class="system-note" hidden></p>
             <p class="system-note"><strong>Mức đặt</strong> = núm nhạc tổng + âm lượng riêng của kênh (sau này cộng thêm Boost); 0 dB là mức to nhất hiện tại, đứng yên khi không chỉnh. <strong>Ra</strong> là mức tín hiệu thật ngay trước DAC theo nhạc (dBFS, 0 là trần; chạm trần sẽ méo, chấm đỏ sáng). <strong>Limiter</strong> là số dB bộ chống méo đang ghì (chế độ 3 kênh).</p>
           </div>
 
@@ -659,6 +660,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=20261130-meter"></script>
+  <script src="./app.js?v=20261130-cpu"></script>
 </body>
 </html>

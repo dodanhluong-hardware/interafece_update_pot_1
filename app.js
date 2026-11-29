@@ -4537,6 +4537,7 @@ function parseOutputMeter(bytes) {
       peak: [0, 1, 2].map((i) => view.getUint16(4 + i * 2, true)),
       rms: [0, 1, 2].map((i) => view.getUint16(10 + i * 2, true)),
       topology: bytes[16],
+      cpu: bytes.length >= 19 ? view.getUint16(17, true) / 10 : null,
     };
     meterState.levelsAt = Date.now();
     return true;
@@ -4609,6 +4610,11 @@ function renderOutputMeter() {
     else if (!(firmwareCapabilities & DSP_CAP_OUTPUT_METER)) note.textContent = 'Firmware trên máy này chưa hỗ trợ đo mức ra (cần bản VOL-METER-127 trở lên).';
     else if (!lv) note.textContent = 'Đang chờ số đo từ thiết bị...';
     else note.textContent = (lv.flags & 8) ? 'Đang đo (cập nhật vài lần mỗi giây).' : 'Đang đo: chưa có tín hiệu nhạc.';
+  }
+  const cpu = document.getElementById('meter-cpu');
+  if (cpu) {
+    cpu.hidden = !(lv && lv.cpu != null);
+    if (lv && lv.cpu != null) cpu.textContent = `CPU xử lý âm thanh: ${lv.cpu.toFixed(1)} %`;
   }
 }
 
