@@ -4120,27 +4120,118 @@ document.getElementById('tone-link')?.addEventListener('change', (event) => {
 document.getElementById('btn-tone-enable')?.addEventListener('click', () => {
   applyToneValues(toneSidesFor(toneSide), [5, 5, 5], false);
 });
-document.getElementById('btn-tone-cal-default')?.addEventListener('click', () => {
+let toneUndoCal = null;
+
+/* Đổi bảng núm nhưng giữ nguyên vị trí núm đang có trên từng kênh, rồi gửi EQ theo bảng mới. */
+function replaceToneCal(next) {
   const keep = {};
   ['l', 'r', 'sub'].forEach((side) => {
     const res = inferTone(side);
     if (res.state === 'ok') keep[side] = res.values;
   });
-  toneCal = sanitizeToneCal(TONE_DEFAULT_CAL);
+  toneUndoCal = JSON.parse(JSON.stringify(toneCal));
+  toneCal = next;
   saveToneCal();
   Object.entries(keep).forEach(([side, values]) => applyToneValues([side], values, false));
   buildToneCal();
   refreshTone();
+  const undo = document.getElementById('btn-tone-undo');
+  if (undo) undo.hidden = false;
+}
+
+/* Bảng dán vào: bỏ chữ thừa, sửa dấu nháy cong (Zalo/Notes), bắt buộc đủ cấu trúc
+ * để không âm thầm lấy giá trị mặc định cho ô bị thiếu. */
+function parseToneImport(text) {
+  const s = String(text || '').replace(/[\u201c\u201d\u201e\u201f\u2033]/g, '"').replace(/[\u2018\u2019]/g, "'");
+  const a = s.indexOf('{');
+  const b = s.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new Error('Không thấy bảng trong đoạn đã dán');
+  let raw;
+  try { raw = JSON.parse(s.slice(a, b + 1)); } catch (_) { throw new Error('Bảng không hợp lệ (bị thiếu hoặc sai ký tự)'); }
+  if (!raw || typeof raw !== 'object' || (raw.kind !== undefined && raw.kind !== 'spTone')) {
+    throw new Error('Đây không phải bảng núm chỉnh âm');
+  }
+  const D = TONE_DEFAULT_CAL;
+  const num = (v) => v !== '' && v !== null && typeof v !== 'boolean' && Number.isFinite(Number(v));
+  const pt = (p) => !!p && num(p.fc) && num(p.q);
+  const list = (arr, n, ok) => Array.isArray(arr) && arr.length === n && arr.every(ok);
+  const complete = list(raw.layout, D.layout.length, (l) => pt(l) && num(l.gain) && TONE_TYPES_ALLOWED.includes(l.type))
+    && ['boost', 'cut'].every((key) => list(raw[key], D[key].length, (row, k) => list(row, D[key][k].length, num)))
+    && list(raw.curve, D.curve.length, (c, k) => ['boost', 'cut'].every((key) => list(c?.[key], D.curve[k][key].length, pt)));
+  if (!complete) throw new Error('Bảng thiếu dữ liệu, không nhập');
+  let clamped = 0;
+  const chk = (v, lo, hi) => { if (Number(v) < lo || Number(v) > hi) clamped += 1; };
+  const chkPt = (p) => { chk(p.fc, 20, 20000); chk(p.q, 0.1, 10); };
+  raw.layout.forEach((l) => { chkPt(l); chk(l.gain, -18, 18); });
+  ['boost', 'cut'].forEach((key) => raw[key].forEach((row) => row.forEach((v) => chk(v, -18, 18))));
+  raw.curve.forEach((c) => [...c.boost, ...c.cut].forEach(chkPt));
+  return { cal: sanitizeToneCal(raw), clamped };
+}
+
+function setToneImportMsg(text, bad = false) {
+  const msg = document.getElementById('tone-import-msg');
+  if (!msg) return;
+  msg.hidden = !text;
+  msg.textContent = text;
+  msg.classList.toggle('bad', bad);
+}
+
+function showToneImportRow(on) {
+  const row = document.getElementById('tone-import-row');
+  if (row) row.hidden = !on;
+}
+
+document.getElementById('btn-tone-cal-default')?.addEventListener('click', () => {
+  replaceToneCal(sanitizeToneCal(TONE_DEFAULT_CAL));
+  setToneImportMsg('Đã về bảng mặc định. Bấm Hoàn tác để quay lại bảng trước.');
 });
 document.getElementById('btn-tone-export')?.addEventListener('click', () => {
   const box = document.getElementById('tone-export');
-  const text = JSON.stringify(toneCal);
+  const text = JSON.stringify({ kind: 'spTone', v: 3, ...toneCal });
+  showToneImportRow(false);
+  setToneImportMsg('');
   if (box) {
     box.hidden = false;
+    box.readOnly = true;
     box.value = text;
     box.select();
   }
   navigator.clipboard?.writeText(text).then(() => setTxStatus('đã chép bảng núm', 'ok')).catch(() => {});
+});
+document.getElementById('btn-tone-import')?.addEventListener('click', () => {
+  const box = document.getElementById('tone-export');
+  if (!box) return;
+  box.hidden = false;
+  box.readOnly = false;
+  box.value = '';
+  box.placeholder = 'Dán bảng đã xuất vào đây';
+  showToneImportRow(true);
+  setToneImportMsg('Nên giảm volume trước khi bấm Áp dụng: EQ mới được gửi xuống thiết bị ngay.');
+  box.focus();
+});
+document.getElementById('btn-tone-apply')?.addEventListener('click', () => {
+  const box = document.getElementById('tone-export');
+  try {
+    const { cal, clamped } = parseToneImport(box?.value);
+    replaceToneCal(cal);
+    showToneImportRow(false);
+    if (box) box.hidden = true;
+    let text = 'Đã nhập bảng núm.';
+    if (clamped) text += ` Đã chỉnh ${clamped} ô vượt giới hạn.`;
+    if (!connected) text += ' Chưa kết nối: bảng chỉ lưu trên App.';
+    setToneImportMsg(text, clamped > 0);
+    setTxStatus('đã nhập bảng núm', 'ok');
+  } catch (error) {
+    setToneImportMsg(`${error.message}. Bảng hiện tại giữ nguyên.`, true);
+  }
+});
+document.getElementById('btn-tone-undo')?.addEventListener('click', (event) => {
+  if (!toneUndoCal) return;
+  const prev = toneUndoCal;
+  replaceToneCal(sanitizeToneCal(prev));
+  toneUndoCal = null;
+  event.currentTarget.hidden = true;
+  setToneImportMsg('Đã quay lại bảng trước đó.');
 });
 
 /* --- Khởi tạo và đồng bộ khi EQ đổi ở bất kỳ đâu (kéo đồ thị, nhận cấu hình từ mạch) --- */

@@ -16,7 +16,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./pwa-icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./pwa-icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261129-db18" />
+  <link rel="stylesheet" href="./styles.css?v=20261129-tonein" />
 </head>
 <body class="connection-gate-active">
   <header class="topbar">
@@ -88,9 +88,11 @@
           <details class="card">
             <summary>Hiệu chỉnh núm</summary>
             <div id="tone-cal" class="tone-cal"></div>
-            <div class="tone-cal-actions"><button id="btn-tone-cal-default" type="button">Về mặc định</button><button id="btn-tone-export" type="button">Xuất bảng</button></div>
-            <textarea id="tone-export" readonly hidden></textarea>
-            <p class="system-note">Bảng sửa ở đây chỉ lưu trên điện thoại này. Bấm <strong>Xuất bảng</strong> để lấy mã, gửi cập nhật App cho mọi khách. Shelf (LS, HS) với Q trên 1 dễ rè khi mở to.</p>
+            <div class="tone-cal-actions"><button id="btn-tone-cal-default" type="button">Về mặc định</button><button id="btn-tone-export" type="button">Xuất bảng</button><button id="btn-tone-import" type="button">Nhập bảng</button><button id="btn-tone-undo" type="button" hidden>Hoàn tác</button></div>
+            <textarea id="tone-export" readonly hidden spellcheck="false"></textarea>
+            <div id="tone-import-row" class="tone-cal-actions" hidden><button id="btn-tone-apply" type="button">Áp dụng</button></div>
+            <p id="tone-import-msg" class="system-note" role="status" hidden></p>
+            <p class="system-note">Bảng sửa ở đây chỉ lưu trên điện thoại này. Bấm <strong>Xuất bảng</strong> để lấy mã, gửi cập nhật App cho mọi khách; <strong>Nhập bảng</strong> để dán bảng đã xuất (nên giảm volume trước). Shelf (LS, HS) với Q trên 1 dễ rè khi mở to.</p>
           </details>
         </div>
       </section>
@@ -630,6 +632,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=20261129-db18"></script>
+  <script src="./app.js?v=20261129-tonein"></script>
 </body>
 </html>

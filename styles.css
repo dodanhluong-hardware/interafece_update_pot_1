@@ -4205,3 +4205,7 @@ body.preview-mode .preview-banner button { height: 28px; min-height: 0; padding:
 .tone-cal-table select { width: 100%; min-width: 58px; }
 .tone-main input { background: rgba(47, 147, 132, 0.14); font-weight: 700; }
 @media (max-width: 480px) { .tk-svg { width: 104px; height: 104px; } .tk-value { font-size: 18px; } }
+
+#tone-import-msg { margin: 6px 0 0; }
+#tone-import-msg.bad { color: #e5484d; }
+#tone-import-row[hidden], #tone-import-msg[hidden], #btn-tone-undo[hidden] { display: none !important; }
