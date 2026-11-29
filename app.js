@@ -3516,6 +3516,8 @@ function setExtUnlocked(on) {
   }
   if (toneTab) toneTab.hidden = !on;
   if (tonePanel) tonePanel.hidden = !on;
+  const cfgCard = document.getElementById('cfg-card');
+  if (cfgCard) cfgCard.hidden = !on;
   const entry = document.getElementById('ext-entry');
   const unlocked = document.getElementById('ext-unlocked');
   if (entry) entry.hidden = on;
@@ -4277,3 +4279,230 @@ setExtUnlocked(extStartUnlocked);
 updateSubGeq();
 GEQ_SIDES.forEach(refreshGeq);
 refreshTone();
+/* ===== 20261129: Chép cấu hình âm thanh (ẩn sau Mã kích hoạt) =====
+ * Chỉ EQ nhạc, Dynamic EQ, DRC, Echo/Reverb, EQ mic. Gửi bằng đúng các gói đang dùng. */
+const CFG_DYN_IDS = ['dyn-low-freq', 'dyn-high-freq', 'dyn-low-bass', 'dyn-low-treble', 'dyn-high-bass',
+  'dyn-high-treble', 'dyn-th-low', 'dyn-th-normal', 'dyn-th-high', 'dyn-attack', 'dyn-release'];
+const CFG_DRC_IDS = ['drc-pregain', 'drc-threshold', 'drc-ratio', 'drc-attack', 'drc-release'];
+const CFG_FX_IDS = ['echo-level', 'echo-delay', 'echo-repeat', 'echo-mix',
+  'rv-level', 'rv-pre-delay', 'rv-decay', 'rv-mix', 'rv-room', 'rv-damping'];
+const CFG_EQ_TYPES = ['PK', 'LS', 'HS', 'LP', 'HP', 'BP', 'NOTCH'];
+const CFG_GROUP_NAMES = { eq: 'EQ nhạc', dyn: 'Dynamic EQ', drc: 'DRC', fx: 'Echo/Reverb', mic: 'EQ mic' };
+let cfgUndo = null;
+let cfgBusy = false;
+
+function cfgReadControls(ids) {
+  const out = {};
+  ids.forEach((id) => { const c = document.getElementById(id); if (c) out[id] = Number(c.value); });
+  return out;
+}
+
+function cfgBands(side) {
+  return getPreampBands(side).map((b) => [b.active ? 1 : 0, b.type, Math.round(b.fc),
+    Math.round(b.gain * 100) / 100, Math.round(b.q * 1000) / 1000]);
+}
+
+function exportSoundConfig() {
+  return {
+    kind: 'spConfig', v: 1, topo: currentTopologyMode,
+    eq: { l: cfgBands('l'), r: cfgBands('r'), sub: cfgBands('sub') },
+    mic: { mic1: cfgBands('mic1'), mic2: cfgBands('mic2') },
+    dyn: { on: isToggleOn(dynEqToggle) ? 1 : 0, ...cfgReadControls(CFG_DYN_IDS) },
+    drc: { on: isToggleOn(drcToggle) ? 1 : 0, ...cfgReadControls(CFG_DRC_IDS) },
+    fx: cfgReadControls(CFG_FX_IDS),
+  };
+}
+
+/* Kiểm tra đoạn dán: thiếu dữ liệu ở nhóm đã chọn thì từ chối cả bảng; số vượt giới hạn thì kẹp và đếm. */
+function parseSoundConfig(text, groups) {
+  const s = String(text || '').replace(/[\u201c\u201d\u201e\u201f\u2033]/g, '"').replace(/[\u2018\u2019]/g, "'");
+  const a = s.indexOf('{');
+  const b = s.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new Error('Không thấy cấu hình trong đoạn đã dán');
+  let raw;
+  try { raw = JSON.parse(s.slice(a, b + 1)); } catch (_) { throw new Error('Cấu hình không hợp lệ (bị thiếu hoặc sai ký tự)'); }
+  if (!raw || raw.kind !== 'spConfig') throw new Error('Đây không phải cấu hình âm thanh (có thể là bảng núm)');
+  const num = (v) => v !== '' && v !== null && typeof v !== 'boolean' && Number.isFinite(Number(v));
+  let clamped = 0;
+  const clamp = (v, lo, hi) => {
+    const n = Number(v);
+    if (n < lo || n > hi) clamped += 1;
+    return Math.max(lo, Math.min(hi, n));
+  };
+  const bands = (list, side) => {
+    const ref = getPreampBands(side);
+    if (!Array.isArray(list) || list.length !== ref.length) throw new Error('Cấu hình thiếu dữ liệu EQ, không nhập');
+    return list.map((x) => {
+      if (!Array.isArray(x) || x.length !== 5 || ![0, 1].includes(Number(x[0])) || !CFG_EQ_TYPES.includes(x[1])
+        || !num(x[2]) || !num(x[3]) || !num(x[4])) throw new Error('Cấu hình thiếu dữ liệu EQ, không nhập');
+      return { active: Number(x[0]) === 1, type: x[1], fc: Math.round(clamp(x[2], 20, 20000)),
+        gain: clamp(x[3], -18, 18), q: clamp(x[4], 0.1, 10) };
+    });
+  };
+  const controls = (obj, ids, name) => {
+    if (!obj || typeof obj !== 'object') throw new Error(`Cấu hình thiếu dữ liệu ${name}, không nhập`);
+    const out = {};
+    ids.forEach((id) => {
+      const c = document.getElementById(id);
+      if (!c) return;
+      if (!num(obj[id])) throw new Error(`Cấu hình thiếu dữ liệu ${name}, không nhập`);
+      // Ngưỡng Dynamic EQ: thanh trượt có giới hạn động theo nhau, nên kẹp theo giới hạn cố định.
+      const fixed = /^dyn-th-/.test(id) ? [-90, 0] : [Number(c.min), Number(c.max)];
+      out[id] = clamp(obj[id], fixed[0], fixed[1]);
+    });
+    return out;
+  };
+  const res = { eq: null, mic: null, dyn: null, drc: null, fx: null, subSkipped: false, clamped: 0 };
+  if (groups.includes('eq')) {
+    res.eq = { l: bands(raw.eq?.l, 'l'), r: bands(raw.eq?.r, 'r') };
+    if (Number(raw.topo) === currentTopologyMode) res.eq.sub = bands(raw.eq?.sub, 'sub');
+    else res.subSkipped = true;
+  }
+  if (groups.includes('mic')) res.mic = { mic1: bands(raw.mic?.mic1, 'mic1'), mic2: bands(raw.mic?.mic2, 'mic2') };
+  if (groups.includes('dyn')) {
+    if (![0, 1].includes(Number(raw.dyn?.on))) throw new Error('Cấu hình thiếu dữ liệu Dynamic EQ, không nhập');
+    const d = controls(raw.dyn, CFG_DYN_IDS, 'Dynamic EQ');
+    if (d['dyn-low-freq'] >= d['dyn-high-freq'] || d['dyn-th-low'] > d['dyn-th-normal']
+      || d['dyn-th-normal'] > d['dyn-th-high'] || d['dyn-th-low'] >= d['dyn-th-high']) {
+      throw new Error('Dynamic EQ trong cấu hình sai thứ tự ngưỡng/tần số, không nhập');
+    }
+    res.dyn = { on: Number(raw.dyn.on) === 1, values: d };
+  }
+  if (groups.includes('drc')) {
+    if (![0, 1].includes(Number(raw.drc?.on))) throw new Error('Cấu hình thiếu dữ liệu DRC, không nhập');
+    res.drc = { on: Number(raw.drc.on) === 1, values: controls(raw.drc, CFG_DRC_IDS, 'DRC') };
+  }
+  if (groups.includes('fx')) res.fx = controls(raw.fx, CFG_FX_IDS, 'Echo/Reverb');
+  res.clamped = clamped;
+  return res;
+}
+
+function cfgMsg(text, bad = false) {
+  const msg = document.getElementById('cfg-msg');
+  if (!msg) return;
+  msg.hidden = !text;
+  msg.textContent = text;
+  msg.classList.toggle('bad', bad);
+}
+
+function cfgSetBusy(on) {
+  cfgBusy = on;
+  document.body.classList.toggle('cfg-busy', on);
+  ['btn-cfg-export', 'btn-cfg-import', 'btn-cfg-undo', 'btn-cfg-apply'].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.disabled = on;
+  });
+}
+
+/* Ghi vào App rồi gửi tuần tự; trả về số gói gửi lỗi. */
+async function applySoundConfig(cfg) {
+  const tags = [];
+  const setBands = (side, list) => {
+    const ref = getPreampBands(side);
+    list.forEach((b, i) => { Object.assign(ref[i], b); tags.push(eqBandTag(side, i)); });
+  };
+  if (cfg.eq) Object.entries(cfg.eq).forEach(([side, list]) => setBands(side, list));
+  if (cfg.mic) Object.entries(cfg.mic).forEach(([side, list]) => setBands(side, list));
+  if (cfg.dyn) {
+    setToggleFromMcu(dynEqToggle, cfg.dyn.on);
+    ['dyn-th-low', 'dyn-th-normal', 'dyn-th-high'].forEach((id) => {
+      const c = document.getElementById(id);
+      if (c) { c.min = '-90'; c.max = '0'; }
+    });
+    Object.entries(cfg.dyn.values).forEach(([id, v]) => setControlValueFromMcu(id, v));
+    tags.push('dyn-sync');
+  }
+  if (cfg.drc) {
+    setToggleFromMcu(drcToggle, cfg.drc.on);
+    Object.entries(cfg.drc.values).forEach(([id, v]) => setControlValueFromMcu(id, v));
+    tags.push('drc-sync');
+  }
+  if (cfg.fx) {
+    Object.entries(cfg.fx).forEach(([id, v]) => {
+      setControlValueFromMcu(id, v);
+      tags.push(`${id}:${document.getElementById(id).value}`);
+    });
+  }
+  renderMcuConfigOnInterface();
+  let failed = 0;
+  for (let i = 0; i < tags.length; i += 1) {
+    cfgMsg(`Đang gửi ${i + 1}/${tags.length}...`);
+    if (!connected) { failed += tags.length - i; break; }
+    if (!(await sendTx(tags[i]))) failed += 1;
+  }
+  return { total: tags.length, failed };
+}
+
+function cfgSelectedGroups() {
+  return [...document.querySelectorAll('[data-cfg-group]')].filter((c) => c.checked).map((c) => c.dataset.cfgGroup);
+}
+
+document.getElementById('btn-cfg-export')?.addEventListener('click', () => {
+  const box = document.getElementById('cfg-text');
+  const text = JSON.stringify(exportSoundConfig());
+  document.getElementById('cfg-import-row').hidden = true;
+  if (box) { box.hidden = false; box.readOnly = true; box.value = text; box.select(); }
+  cfgMsg(connected ? 'Đã tạo cấu hình. Đã chép vào bộ nhớ tạm nếu trình duyệt cho phép.'
+    : 'Chưa kết nối: đây là thông số App đang giữ, có thể khác thiết bị.', !connected);
+  navigator.clipboard?.writeText(text).then(() => setTxStatus('đã chép cấu hình', 'ok')).catch(() => {});
+});
+document.getElementById('btn-cfg-import')?.addEventListener('click', () => {
+  const box = document.getElementById('cfg-text');
+  box.hidden = false; box.readOnly = false; box.value = '';
+  box.placeholder = 'Dán cấu hình đã xuất vào đây';
+  document.getElementById('cfg-import-row').hidden = false;
+  cfgMsg('Chọn nhóm cần nhập. Nên giảm volume trước khi bấm Áp dụng: thông số được gửi xuống thiết bị ngay.');
+  box.focus();
+});
+document.getElementById('btn-cfg-apply')?.addEventListener('click', async () => {
+  if (cfgBusy) return;
+  if (!connected || configSyncResolve) {
+    cfgMsg('Cần kết nối thiết bị và đồng bộ xong thông số (67/67) mới nhập được.', true);
+    return;
+  }
+  const groups = cfgSelectedGroups();
+  if (!groups.length) { cfgMsg('Chưa chọn nhóm nào để nhập.', true); return; }
+  let cfg;
+  try {
+    cfg = parseSoundConfig(document.getElementById('cfg-text').value, groups);
+  } catch (error) {
+    cfgMsg(`${error.message}. Thiết bị giữ nguyên.`, true);
+    return;
+  }
+  const before = parseSoundConfig(JSON.stringify(exportSoundConfig()), groups);
+  cfgSetBusy(true);
+  try {
+    const r = await applySoundConfig(cfg);
+    cfgUndo = before;
+    document.getElementById('btn-cfg-undo').hidden = false;
+    document.getElementById('cfg-import-row').hidden = true;
+    document.getElementById('cfg-text').hidden = true;
+    const notes = [`Đã nhập ${groups.map((g) => CFG_GROUP_NAMES[g]).join(', ')}.`];
+    if (cfg.subSkipped) notes.push('Khác kiểu đường tiếng: giữ nguyên EQ Sub/Kênh 3.');
+    if (cfg.clamped) notes.push(`Đã chỉnh ${cfg.clamped} giá trị vượt giới hạn.`);
+    if (r.failed) notes.push(`${r.failed}/${r.total} gói chưa gửi được: kiểm tra kết nối rồi bấm Hoàn tác hoặc nhập lại.`);
+    else notes.push('Bấm Lưu để ghi vào bộ nhớ thiết bị.');
+    cfgMsg(notes.join(' '), !!(r.failed || cfg.subSkipped || cfg.clamped));
+  } finally {
+    cfgSetBusy(false);
+  }
+});
+document.getElementById('btn-cfg-undo')?.addEventListener('click', async (event) => {
+  if (cfgBusy || !cfgUndo) return;
+  if (!connected) { cfgMsg('Cần kết nối thiết bị để hoàn tác.', true); return; }
+  const btn = event.currentTarget;
+  cfgSetBusy(true);
+  try {
+    const r = await applySoundConfig(cfgUndo);
+    if (r.failed) {
+      cfgMsg(`${r.failed}/${r.total} gói chưa gửi được, bấm Hoàn tác lần nữa.`, true);
+    } else {
+      cfgUndo = null;
+      btn.hidden = true;
+      cfgMsg('Đã quay lại cấu hình trước khi nhập. Bấm Lưu để ghi vào bộ nhớ thiết bị.');
+    }
+  } finally {
+    cfgSetBusy(false);
+    if (cfgUndo) btn.hidden = false;
+  }
+});

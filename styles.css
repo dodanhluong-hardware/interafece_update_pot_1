@@ -4209,3 +4209,11 @@ body.preview-mode .preview-banner button { height: 28px; min-height: 0; padding:
 #tone-import-msg { margin: 6px 0 0; }
 #tone-import-msg.bad { color: #e5484d; }
 #tone-import-row[hidden], #tone-import-msg[hidden], #btn-tone-undo[hidden] { display: none !important; }
+
+#cfg-card[hidden], #cfg-import-row[hidden], #cfg-msg[hidden], #btn-cfg-undo[hidden], #cfg-text[hidden] { display: none !important; }
+#cfg-text { width: 100%; min-height: 70px; margin-top: 8px; font: 12px monospace; box-sizing: border-box; }
+.cfg-groups { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; }
+.cfg-groups label { display: flex; align-items: center; gap: 6px; }
+#cfg-msg { margin: 6px 0 0; }
+#cfg-msg.bad { color: #e5484d; }
+body.cfg-busy .layout { pointer-events: none; opacity: 0.72; }
