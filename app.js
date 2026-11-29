@@ -2227,7 +2227,8 @@ async function performTx(tag) {
     || packet[1] === DSP_CMD_MODE_APPLY
     || packet[1] === DSP_CMD_SET_STARTUP_LEVELS
     || packet[1] === DSP_CMD_GET_CAPABILITIES
-    || packet[1] === DSP_CMD_SET_TOPOLOGY;
+    || packet[1] === DSP_CMD_SET_TOPOLOGY
+    || packet[1] === 0x15; // SET_EXT_PARAM: keepalive gửi lặp lại
   if (!repeatableCommand && lastTxSignature === signature) {
     setTxStatus('SKIPDUP', 'warn');
     return true;
@@ -2240,7 +2241,7 @@ async function performTx(tag) {
     }
     lastTxSignature = signature;
     setTxStatus('TX OK', 'ok');
-    if (!tag.startsWith('startup-levels_')) appendRxLog(`TX ${tag}`);
+    if (!tag.startsWith('startup-levels_') && !tag.startsWith('ext-meter:')) appendRxLog(`TX ${tag}`);
     return true;
   } catch (error) {
     setTxStatus('TX failed', 'bad');
@@ -3518,6 +3519,8 @@ function setExtUnlocked(on) {
   if (tonePanel) tonePanel.hidden = !on;
   const cfgCard = document.getElementById('cfg-card');
   if (cfgCard) cfgCard.hidden = !on;
+  const meterCard = document.getElementById('meter-card');
+  if (meterCard) meterCard.hidden = !on;
   const entry = document.getElementById('ext-entry');
   const unlocked = document.getElementById('ext-unlocked');
   if (entry) entry.hidden = on;
@@ -4506,3 +4509,149 @@ document.getElementById('btn-cfg-undo')?.addEventListener('click', async (event)
     if (cfgUndo) btn.hidden = false;
   }
 });
+/* ===== 20261130: Mức ra 3 kênh (firmware có AUDIO_BLE_CAP_OUTPUT_METER) =====
+ * App bật luồng đo bằng SET_EXT_PARAM (0x15, id 1) mỗi 2 s khi khung đang mở;
+ * firmware tự dừng sau 5 s không được nhắc. */
+const DSP_CMD_SET_EXT_PARAM = 0x15;
+const DSP_EVENT_OUTPUT_METER = 0x89;
+const DSP_CAP_OUTPUT_METER = 1 << 6;
+const METER_KEEPALIVE_MS = 2000;
+const METER_STALE_MS = 1500;
+const meterState = { levels: null, gains: null, levelsAt: 0, gainsAt: 0, streaming: false };
+
+function meterDb(ratio) {
+  return ratio > 0 ? 20 * Math.log10(ratio) : -Infinity;
+}
+
+function meterFmt(db, digits = 1) {
+  if (!Number.isFinite(db)) return '−∞';
+  const r = Number(db.toFixed(digits)) || 0; // tránh hiện "−0"
+  return (r > 0 ? '+' : '') + r.toFixed(digits).replace('-', '−');
+}
+
+function parseOutputMeter(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes[2] === 0 && bytes.length >= 17) {
+    meterState.levels = {
+      flags: bytes[3],
+      peak: [0, 1, 2].map((i) => view.getUint16(4 + i * 2, true)),
+      rms: [0, 1, 2].map((i) => view.getUint16(10 + i * 2, true)),
+      topology: bytes[16],
+    };
+    meterState.levelsAt = Date.now();
+    return true;
+  }
+  if (bytes[2] === 1 && bytes.length >= 20) {
+    meterState.gains = {
+      topology: bytes[3],
+      master: view.getUint16(4, true),
+      trims: [0, 1, 2].map((i) => view.getUint16(6 + i * 2, true)),
+      boostCdb: view.getInt16(12, true),
+      limiter: [0, 1, 2].map((i) => view.getUint16(14 + i * 2, true)),
+    };
+    meterState.gainsAt = Date.now();
+    return true;
+  }
+  return false;
+}
+
+/* Mức đặt (dB) của từng kênh = nhạc tổng × trim × boost. */
+function meterSetDb(gains, i) {
+  return meterDb(gains.master / 32767) + meterDb(gains.trims[i] / 32767) + gains.boostCdb / 100;
+}
+
+function buildMeterRows() {
+  const host = document.getElementById('meter-rows');
+  if (!host || host.childElementCount) return;
+  for (let i = 0; i < 3; i += 1) {
+    const row = document.createElement('div');
+    row.className = 'meter-row';
+    row.innerHTML = `<div class="meter-head"><span class="meter-name"></span>`
+      + `<span class="meter-set" title="Mức đặt">—</span></div>`
+      + `<div class="meter-bar"><div class="meter-fill"></div><div class="meter-peak"></div></div>`
+      + `<div class="meter-info"><span class="meter-out">Ra —</span><span class="meter-clip" title="Chạm trần 0 dBFS"></span>`
+      + `<span class="meter-lim"></span></div>`;
+    host.appendChild(row);
+  }
+}
+
+/* Thanh đo: −60 dBFS ở mép trái, 0 dBFS ở mép phải. */
+function meterPct(db) {
+  if (!Number.isFinite(db)) return 0;
+  return Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+}
+
+function renderOutputMeter() {
+  buildMeterRows();
+  const rows = document.querySelectorAll('#meter-rows .meter-row');
+  const now = Date.now();
+  const lv = now - meterState.levelsAt < METER_STALE_MS ? meterState.levels : null;
+  const gn = now - meterState.gainsAt < METER_STALE_MS ? meterState.gains : null;
+  const three = (gn?.topology ?? lv?.topology ?? currentTopologyMode) === 1;
+  const names = three ? ['Kênh 1', 'Kênh 2', 'Kênh 3'] : ['Trái (L)', 'Phải (R)', 'Sub'];
+  rows.forEach((row, i) => {
+    row.querySelector('.meter-name').textContent = names[i];
+    row.querySelector('.meter-set').textContent = gn ? `Mức đặt ${meterFmt(meterSetDb(gn, i))} dB` : 'Mức đặt —';
+    const rmsDb = lv ? meterDb(lv.rms[i] / 32768) : -Infinity;
+    const peakDb = lv ? meterDb(lv.peak[i] / 32768) : -Infinity;
+    row.querySelector('.meter-fill').style.width = `${meterPct(rmsDb)}%`;
+    row.querySelector('.meter-peak').style.left = `${meterPct(peakDb)}%`;
+    row.querySelector('.meter-peak').hidden = !lv || !Number.isFinite(peakDb);
+    row.querySelector('.meter-out').textContent = lv
+      ? `Ra ${meterFmt(rmsDb, 0)} dB · đỉnh ${meterFmt(peakDb, 0)} dB` : 'Ra —';
+    row.querySelector('.meter-clip').classList.toggle('on', !!lv && (lv.flags & (1 << i)) !== 0);
+    const limDb = gn ? meterDb(gn.limiter[i] / 4096) : 0;
+    row.querySelector('.meter-lim').textContent = gn && limDb < -0.05 ? `Limiter ${meterFmt(limDb)} dB` : '';
+  });
+  const note = document.getElementById('meter-note');
+  if (note) {
+    if (!connected) note.textContent = 'Kết nối thiết bị để xem mức ra.';
+    else if (!(firmwareCapabilities & DSP_CAP_OUTPUT_METER)) note.textContent = 'Firmware trên máy này chưa hỗ trợ đo mức ra (cần bản VOL-METER-127 trở lên).';
+    else if (!lv) note.textContent = 'Đang chờ số đo từ thiết bị...';
+    else note.textContent = (lv.flags & 8) ? 'Đang đo (cập nhật vài lần mỗi giây).' : 'Đang đo: chưa có tín hiệu nhạc.';
+  }
+}
+
+function meterPanelActive() {
+  const card = document.getElementById('meter-card');
+  return !!card && !card.hidden && !document.hidden
+    && document.getElementById('system')?.classList.contains('active');
+}
+
+function meterTick() {
+  const want = connected && meterPanelActive() && !!(firmwareCapabilities & DSP_CAP_OUTPUT_METER);
+  if (want) {
+    sendTx('ext-meter:1', { coalesceKey: 'ext-meter' });
+    meterState.streaming = true;
+  } else if (meterState.streaming) {
+    meterState.streaming = false;
+    if (connected) sendTx('ext-meter:0', { coalesceKey: 'ext-meter' });
+  }
+  if (meterPanelActive()) renderOutputMeter();
+}
+
+{
+  const baseRx = handleBleRxNotification;
+  handleBleRxNotification = function (event) {
+    const value = event?.target?.value;
+    if (value?.byteLength >= 3) {
+      const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+      if (bytes[0] === 0xa5 && bytes[1] === DSP_EVENT_OUTPUT_METER) {
+        if (parseOutputMeter(bytes) && meterPanelActive()) renderOutputMeter();
+        return;
+      }
+    }
+    baseRx(event);
+  };
+  const baseBuild = buildBlePacket;
+  buildBlePacket = function (tag) {
+    const m = /^ext-meter:([01])$/.exec(tag);
+    if (m) {
+      lastPacketError = '';
+      return Uint8Array.of(0xa5, DSP_CMD_SET_EXT_PARAM, 0x01, Number(m[1]), 0x00);
+    }
+    return baseBuild(tag);
+  };
+}
+setInterval(meterTick, METER_KEEPALIVE_MS);
+document.querySelectorAll('.tab[data-panel="system"]').forEach((tab) => tab.addEventListener('click', () => setTimeout(meterTick, 0)));
