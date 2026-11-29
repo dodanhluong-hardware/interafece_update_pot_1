@@ -3566,7 +3566,7 @@ async function pushEqBands(sides, bandList) {
 /* --- EQ 9 cột: 9 dải Peak tần số cố định, Q cố định, chỉ chỉnh gain --- */
 const GEQ_FREQS = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const GEQ_Q = 1.41; // độ rộng 1 quãng tám, chuẩn EQ 9 cột
-const GEQ_SIDES = ['l', 'r'];
+const GEQ_SIDES = ['l', 'r', 'sub'];
 const geqUi = {};
 
 function geqFreq(index) {
@@ -3676,244 +3676,465 @@ function buildGeq(side) {
   setEqView(side, saved);
 }
 
-/* --- 3 núm Bass / Mid / Treble: dùng dải F6, F7, F8 của kênh Trái và Phải.
- * Tần số và Q đổi theo vị trí núm: mỗi mốc 0/3/6/9/12 dB có giá trị cố định,
- * giữa 2 mốc chuyển mượt; nhánh tăng (+) và giảm (−) đặt riêng. --- */
-const TONE_BANDS = [6, 7, 8];
-const TONE_TYPES = ['LS', 'PK', 'HS'];
+/* --- 3 núm Bass / Mid / Treble (v3): mỗi núm điều khiển nhiều dải theo "công thức",
+ * dùng cả 9 dải EQ của kênh; núm 0–10 (5 = giữa). Mỗi kênh chỉnh riêng.
+ * Vị trí núm được suy ra từ EQ đang có trong mạch, nên đổi máy / đổi Mode vẫn đúng. --- */
 const TONE_NAMES = ['Bass', 'Mid', 'Treble'];
-const TONE_MAX = 12;
-const TONE_MARKS = [0, 3, 6, 9, 12];
-const TONE_STORE_KEY = 'spToneCurves';
+const TONE_MAIN = [0, 4, 7]; // dải chính của từng núm: tần số và Q đổi theo núm
+const TONE_STEP = 0.5;
+const TONE_STORE_KEY = 'spToneCal3';
+const TONE_LINK_KEY = 'spToneLinkLR';
+const TONE_TYPES_ALLOWED = ['LS', 'PK', 'HS'];
+const tonePt = (fc, q) => ({ fc, q });
 /* Bảng mặc định cho mọi khách. Dán kết quả nút "Xuất bảng" vào đây để đổi. */
-const TONE_DEFAULT_CURVES = [
-  { base: { fc: 100, q: 0.6 },
-    boost: [{ fc: 95, q: 0.7 }, { fc: 90, q: 0.8 }, { fc: 85, q: 0.9 }, { fc: 80, q: 1.0 }],
-    cut: [{ fc: 100, q: 0.6 }, { fc: 100, q: 0.6 }, { fc: 100, q: 0.6 }, { fc: 100, q: 0.6 }] },
-  { base: { fc: 1000, q: 0.6 },
-    boost: [{ fc: 1000, q: 0.9 }, { fc: 1000, q: 1.2 }, { fc: 1000, q: 1.5 }, { fc: 1000, q: 1.8 }],
-    cut: [{ fc: 1000, q: 0.7 }, { fc: 1000, q: 0.8 }, { fc: 1000, q: 0.9 }, { fc: 1000, q: 1.0 }] },
-  { base: { fc: 8000, q: 0.6 },
-    boost: [{ fc: 8500, q: 0.7 }, { fc: 9000, q: 0.8 }, { fc: 9500, q: 0.9 }, { fc: 10000, q: 1.0 }],
-    cut: [{ fc: 8000, q: 0.6 }, { fc: 8000, q: 0.6 }, { fc: 8000, q: 0.6 }, { fc: 8000, q: 0.6 }] },
-];
-const toneUi = [];
-let toneCurves = loadToneCurves();
+const TONE_DEFAULT_CAL = {
+  layout: [
+    { type: 'LS', fc: 60, q: 0.7, gain: 0 }, { type: 'PK', fc: 120, q: 1, gain: 0 },
+    { type: 'PK', fc: 300, q: 1, gain: 0 }, { type: 'PK', fc: 600, q: 1, gain: 0 },
+    { type: 'PK', fc: 1200, q: 0.9, gain: 0 }, { type: 'PK', fc: 2500, q: 1, gain: 0 },
+    { type: 'PK', fc: 4500, q: 1, gain: 0 }, { type: 'HS', fc: 8000, q: 0.7, gain: 0 },
+    { type: 'HS', fc: 14000, q: 0.7, gain: 0 },
+  ],
+  boost: [[10, 8, -3, -1, 0, 0, 0, 0, 0], [0, -3, 0, 5, 10, 7, 0, -3, 0], [0, 0, -2, 0, 0, 0, 5, 9, 7]],
+  cut: [[-10, -8, -2, 0, 0, 0, 0, 0, 0], [0, 0, 0, -5, -10, -6, 0, 0, 0], [0, 0, 0, 0, 0, 0, -4, -9, -8]],
+  curve: [
+    { boost: [tonePt(58, 0.75), tonePt(56, 0.8), tonePt(54, 0.85), tonePt(52, 0.9), tonePt(50, 1)],
+      cut: [tonePt(60, 0.7), tonePt(60, 0.7), tonePt(60, 0.7), tonePt(60, 0.7), tonePt(60, 0.7)] },
+    { boost: [tonePt(1200, 1), tonePt(1200, 1.2), tonePt(1200, 1.4), tonePt(1200, 1.6), tonePt(1200, 1.8)],
+      cut: [tonePt(1200, 0.85), tonePt(1200, 0.8), tonePt(1200, 0.8), tonePt(1200, 0.75), tonePt(1200, 0.7)] },
+    { boost: [tonePt(8300, 0.75), tonePt(8700, 0.8), tonePt(9000, 0.85), tonePt(9500, 0.9), tonePt(10000, 1)],
+      cut: [tonePt(8000, 0.7), tonePt(8000, 0.7), tonePt(8000, 0.7), tonePt(8000, 0.7), tonePt(8000, 0.7)] },
+  ],
+};
 
-function cloneCurves(curves) {
-  return JSON.parse(JSON.stringify(curves));
-}
-
-function cleanTonePoint(point, fallback) {
-  const fc = Number(point?.fc);
-  const q = Number(point?.q);
-  return {
-    fc: Number.isFinite(fc) ? Math.round(Math.max(20, Math.min(20000, fc))) : fallback.fc,
-    q: Number.isFinite(q) ? Math.round(Math.max(0.1, Math.min(10, q)) * 100) / 100 : fallback.q,
-  };
+function toneNum(value, lo, hi, fallback, decimals) {
+  const n = Number(value);
+  if (value === '' || value == null || !Number.isFinite(n)) return fallback;
+  const f = 10 ** decimals;
+  return Math.round(Math.max(lo, Math.min(hi, n)) * f) / f;
 }
 
 /* Bảng đọc từ bộ nhớ điện thoại được kiểm tra từng ô; ô hỏng lấy giá trị mặc định. */
-function sanitizeToneCurves(raw) {
-  return TONE_DEFAULT_CURVES.map((def, k) => ({
-    base: cleanTonePoint(raw?.[k]?.base, def.base),
-    boost: def.boost.map((p, i) => cleanTonePoint(raw?.[k]?.boost?.[i], p)),
-    cut: def.cut.map((p, i) => cleanTonePoint(raw?.[k]?.cut?.[i], p)),
-  }));
-}
-
-function loadToneCurves() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(TONE_STORE_KEY) || 'null');
-    if (raw) return sanitizeToneCurves(raw);
-  } catch (_) { /* dữ liệu hỏng: dùng mặc định */ }
-  return cloneCurves(TONE_DEFAULT_CURVES);
-}
-
-function saveToneCurves() {
-  try { localStorage.setItem(TONE_STORE_KEY, JSON.stringify(toneCurves)); } catch (_) { /* bỏ qua */ }
-}
-
-/* Tần số nội suy theo thang log (đều tai hơn), Q nội suy tuyến tính. */
-function toneParams(k, gain) {
-  const curve = toneCurves[k];
-  const points = [curve.base, ...(gain >= 0 ? curve.boost : curve.cut)];
-  const g = Math.min(TONE_MAX, Math.abs(gain));
-  const i = Math.min(TONE_MARKS.length - 2, Math.floor(g / 3));
-  const t = (g - TONE_MARKS[i]) / (TONE_MARKS[i + 1] - TONE_MARKS[i]);
-  const a = points[i];
-  const b = points[i + 1];
-  const maxFc = Math.floor(getEqMaxFreq()) - 1;
+function sanitizeToneCal(raw) {
+  const D = TONE_DEFAULT_CAL;
+  const point = (r, d) => ({ fc: toneNum(r?.fc, 20, 20000, d.fc, 0), q: toneNum(r?.q, 0.1, 10, d.q, 2) });
   return {
-    fc: Math.round(Math.min(maxFc, a.fc * Math.pow(b.fc / a.fc, t))),
-    q: Math.round((a.q + (b.q - a.q) * t) * 100) / 100,
+    layout: D.layout.map((d, i) => {
+      const r = raw?.layout?.[i] || {};
+      return {
+        type: TONE_TYPES_ALLOWED.includes(r.type) ? r.type : d.type,
+        ...point(r, d),
+        gain: toneNum(r.gain, -12, 12, d.gain, 1),
+      };
+    }),
+    boost: D.boost.map((row, k) => row.map((d, i) => toneNum(raw?.boost?.[k]?.[i], -12, 12, d, 1))),
+    cut: D.cut.map((row, k) => row.map((d, i) => toneNum(raw?.cut?.[k]?.[i], -12, 12, d, 1))),
+    curve: D.curve.map((c, k) => ({
+      boost: c.boost.map((d, i) => point(raw?.curve?.[k]?.boost?.[i], d)),
+      cut: c.cut.map((d, i) => point(raw?.curve?.[k]?.cut?.[i], d)),
+    })),
   };
 }
 
-function toneActive() {
-  return TONE_BANDS.every((band, k) => [preampBands, preampBandsR].every((bands) =>
-    bands[band] && bands[band].active && bands[band].type === TONE_TYPES[k]));
+function loadToneCal() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TONE_STORE_KEY) || 'null');
+    if (raw) return sanitizeToneCal(raw);
+  } catch (_) { /* dữ liệu hỏng: dùng mặc định */ }
+  return sanitizeToneCal(TONE_DEFAULT_CAL);
 }
 
-function setKnobUi(k, value) {
+let toneCal = loadToneCal();
+let toneCalVersion = 0;
+let toneSide = 'l';
+let toneLinked = true;
+try { toneLinked = localStorage.getItem(TONE_LINK_KEY) !== '0'; } catch (_) { toneLinked = true; }
+const toneValues = {};
+const toneInferCache = {};
+const toneUi = [];
+let toneDragging = false;
+
+function saveToneCal() {
+  toneCalVersion += 1;
+  try { localStorage.setItem(TONE_STORE_KEY, JSON.stringify(toneCal)); } catch (_) { /* bỏ qua */ }
+}
+
+/* Tần số / Q của dải chính theo số nấc lệch khỏi giữa (0..5); Hz nội suy log, Q tuyến tính. */
+function toneMainParams(k, n) {
+  const lay = toneCal.layout[TONE_MAIN[k]];
+  const off = Math.min(5, Math.abs(n - 5));
+  const pts = [{ fc: lay.fc, q: lay.q }, ...(n >= 5 ? toneCal.curve[k].boost : toneCal.curve[k].cut)];
+  const i = Math.min(4, Math.floor(off));
+  const t = off - i;
+  const a = pts[i];
+  const b = pts[i + 1];
+  return { fc: Math.round(a.fc * Math.pow(b.fc / a.fc, t)), q: Math.round((a.q + (b.q - a.q) * t) * 100) / 100 };
+}
+
+/* 9 dải đích cho 3 vị trí núm: gain nền + tổng công thức của các núm, giới hạn ±12 dB. */
+function toneTarget(values) {
+  const maxFc = Math.floor(getEqMaxFreq()) - 1;
+  return toneCal.layout.map((lay, i) => {
+    let gain = lay.gain;
+    let fc = lay.fc;
+    let q = lay.q;
+    values.forEach((n, k) => {
+      const d = (n - 5) / 5;
+      gain += d >= 0 ? d * toneCal.boost[k][i] : -d * toneCal.cut[k][i];
+      if (TONE_MAIN[k] === i) ({ fc, q } = toneMainParams(k, n));
+    });
+    return { type: lay.type, fc: Math.min(maxFc, fc), q, gain: Math.round(Math.max(DB_MIN, Math.min(DB_MAX, gain)) * 100) / 100 };
+  });
+}
+
+function toneMatches(bands, values) {
+  return toneTarget(values).every((t, i) => Math.abs(t.gain - bands[i].gain) < 0.03
+    && Math.abs(t.q - bands[i].q) < 0.01
+    && Math.abs(t.fc - Math.round(bands[i].fc)) <= 1);
+}
+
+/* Suy ra vị trí 3 núm từ EQ của kênh: thử vị trí đã biết trước, rồi dò hết 21³ tổ hợp. */
+function inferTone(side) {
+  const bands = getPreampBands(side);
+  const sig = `${toneCalVersion}#${bands.map((b) => `${b.active ? 1 : 0}${b.type}${Math.round(b.fc)}:${Number(b.q).toFixed(3)}:${Number(b.gain).toFixed(3)}`).join('|')}`;
+  if (toneInferCache[side]?.sig === sig) return toneInferCache[side].result;
+  let result = { state: 'off' };
+  if (bands.length === 9 && bands.every((b, i) => b.active && b.type === toneCal.layout[i].type)) {
+    result = { state: 'custom' };
+    if (toneValues[side] && toneMatches(bands, toneValues[side])) {
+      result = { state: 'ok', values: toneValues[side].slice() };
+    } else {
+      const steps = [];
+      for (let n = 0; n <= 10; n += TONE_STEP) steps.push(n);
+      search: for (const a of steps) {
+        for (const b of steps) {
+          for (const c of steps) {
+            if (toneMatches(bands, [a, b, c])) { result = { state: 'ok', values: [a, b, c] }; break search; }
+          }
+        }
+      }
+    }
+  }
+  if (result.state === 'ok') toneValues[side] = result.values.slice();
+  toneInferCache[side] = { sig, result };
+  return result;
+}
+
+function toneSidesFor(side) {
+  return toneLinked && (side === 'l' || side === 'r') ? ['l', 'r'] : [side];
+}
+
+/* Ghi 9 dải đích vào kênh và gửi các dải đã đổi. live = đang xoay: gửi gộp, chưa vẽ lại bảng. */
+function applyToneValues(sides, values, live) {
+  const target = toneTarget(values);
+  sides.forEach((side) => {
+    const bands = getPreampBands(side);
+    const changed = [];
+    target.forEach((t, i) => {
+      const b = bands[i];
+      if (!b.active || b.type !== t.type || Math.round(b.fc) !== t.fc
+        || Math.abs(b.q - t.q) > 0.001 || Math.abs(b.gain - t.gain) > 0.001) {
+        Object.assign(b, { active: true, type: t.type, fc: t.fc, q: t.q, gain: t.gain });
+        changed.push(i);
+      }
+    });
+    toneValues[side] = values.slice();
+    if (connected) changed.forEach((i) => sendTx(eqBandTag(side, i), { coalesceKey: `tone:${side}:${i}` }));
+  });
+  if (!connected) setTxStatus('chưa kết nối, chỉ đổi trên App', 'warn');
+  if (!live) {
+    sides.forEach((side) => {
+      syncBandChipUI(side);
+      renderPreampRows(side);
+      renderEqLine(side);
+    });
+  }
+}
+
+function currentToneValues() {
+  return toneUi.map((ui) => ui.value);
+}
+
+/* ---- Núm xoay SVG: 0 ở −135°, 5 ở đỉnh, 10 ở +135° ---- */
+function tonePolar(r, deg) {
+  const rad = (deg * Math.PI) / 180;
+  return [60 + r * Math.sin(rad), 60 - r * Math.cos(rad)];
+}
+
+function toneArc(r, fromDeg, toDeg) {
+  const [x1, y1] = tonePolar(r, fromDeg);
+  const [x2, y2] = tonePolar(r, toDeg);
+  const large = Math.abs(toDeg - fromDeg) > 180 ? 1 : 0;
+  const sweep = toDeg >= fromDeg ? 1 : 0;
+  return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${large} ${sweep} ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+}
+
+function formatToneStep(n) {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
+function setKnobUi(k, n) {
   const ui = toneUi[k];
   if (!ui) return;
-  ui.value = value;
-  ui.cap.style.transform = `rotate(${(value / TONE_MAX) * 135}deg)`;
-  ui.dial.setAttribute('aria-valuenow', String(value));
-  ui.label.textContent = `${value > 0 ? '+' : ''}${value} dB`;
-  const p = toneParams(k, value);
+  ui.value = n;
+  const deg = -135 + n * 27;
+  ui.arc.setAttribute('d', Math.abs(deg) < 0.01 ? '' : toneArc(52, 0, deg));
+  ui.arc.classList.toggle('cut', n < 5);
+  ui.pointer.setAttribute('transform', `rotate(${deg} 60 60)`);
+  ui.svg.setAttribute('aria-valuenow', String(n));
+  ui.label.textContent = formatToneStep(n);
+  const p = toneMainParams(k, n);
   ui.detail.textContent = `${p.fc >= 1000 ? `${(p.fc / 1000).toFixed(p.fc % 1000 ? 1 : 0)} kHz` : `${p.fc} Hz`} · Q ${p.q.toFixed(2)}`;
 }
 
-function applyToneBand(k, gain) {
-  const p = toneParams(k, gain);
-  [preampBands, preampBandsR].forEach((bands) => {
-    const band = bands[TONE_BANDS[k]];
-    band.gain = gain;
-    band.fc = p.fc;
-    band.q = p.q;
-  });
-}
-
-function commitKnob(k, value) {
-  const v = Math.max(-TONE_MAX, Math.min(TONE_MAX, Math.round(value)));
-  setKnobUi(k, v);
-  if (!toneActive()) return;
-  applyToneBand(k, v);
-  pushEqBands(['l', 'r'], [TONE_BANDS[k]]);
-}
-
 function buildToneKnob(k) {
+  const ticks = [];
+  for (let n = 0; n <= 10; n += 1) {
+    const deg = -135 + n * 27;
+    const [x1, y1] = tonePolar(n % 5 === 0 ? 40 : 43, deg);
+    const [x2, y2] = tonePolar(47, deg);
+    ticks.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="tk-tick${n % 5 === 0 ? ' major' : ''}"/>`);
+  }
+  const labels = [0, 5, 10].map((n) => {
+    const [x, y] = tonePolar(57, -135 + n * 27);
+    return `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" class="tk-num">${n}</text>`;
+  }).join('');
   const host = document.createElement('div');
-  host.className = 'tone-knob';
-  host.innerHTML = `<div class="knob-dial" role="slider" tabindex="0" aria-label="${TONE_NAMES[k]}"
-      aria-valuemin="${-TONE_MAX}" aria-valuemax="${TONE_MAX}" aria-valuenow="0">
-      <div class="knob-cap"><span class="knob-mark"></span></div></div>
-    <div class="knob-name">${TONE_NAMES[k].toUpperCase()}</div>
-    <div class="knob-value">0 dB</div>
-    <div class="knob-detail"></div>
-    <div class="knob-steps"><button type="button" data-step="-1" aria-label="Giảm ${TONE_NAMES[k]}">−</button><button type="button" data-step="1" aria-label="Tăng ${TONE_NAMES[k]}">+</button></div>`;
-  const dial = host.querySelector('.knob-dial');
-  const ui = { dial, cap: host.querySelector('.knob-cap'), label: host.querySelector('.knob-value'),
-    detail: host.querySelector('.knob-detail'), value: 0, timer: null };
+  host.className = 'tk';
+  host.innerHTML = `<svg viewBox="0 0 120 120" class="tk-svg" role="slider" tabindex="0" aria-label="${TONE_NAMES[k]}"
+      aria-valuemin="0" aria-valuemax="10" aria-valuenow="5">
+      <defs><radialGradient id="tk-grad-${k}" cx="38%" cy="32%" r="75%">
+        <stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#d3d9dd"/><stop offset="1" stop-color="#8f9aa2"/></radialGradient></defs>
+      <path d="${toneArc(52, -135, 135)}" class="tk-track"/>
+      <path d="" class="tk-arc"/>
+      ${ticks.join('')}${labels}
+      <circle cx="60" cy="60" r="34" fill="url(#tk-grad-${k})" class="tk-cap"/>
+      <line x1="60" y1="33" x2="60" y2="46" class="tk-pointer"/>
+    </svg>
+    <div class="tk-name">${TONE_NAMES[k].toUpperCase()}</div>
+    <div class="tk-value">5</div>
+    <div class="tk-detail"></div>
+    <div class="tk-steps"><button type="button" data-step="-0.5" aria-label="Giảm ${TONE_NAMES[k]}">−</button><button type="button" data-step="0.5" aria-label="Tăng ${TONE_NAMES[k]}">+</button></div>`;
+  const svg = host.querySelector('svg');
+  const ui = {
+    svg, arc: host.querySelector('.tk-arc'), pointer: host.querySelector('.tk-pointer'),
+    label: host.querySelector('.tk-value'), detail: host.querySelector('.tk-detail'), value: 5, timer: null,
+  };
   toneUi[k] = ui;
 
+  const enabled = () => inferTone(toneSide).state === 'ok' || toneDragging;
+  const clampStep = (n) => Math.max(0, Math.min(10, Math.round(n / TONE_STEP) * TONE_STEP));
+  const commit = () => applyToneValues(toneSidesFor(toneSide), currentToneValues(), false);
   const commitLater = () => {
     clearTimeout(ui.timer);
-    ui.timer = setTimeout(() => { ui.timer = null; commitKnob(k, ui.value); }, 300);
+    ui.timer = setTimeout(() => { ui.timer = null; commit(); }, 250);
+  };
+  const angleOf = (event) => {
+    const r = svg.getBoundingClientRect();
+    const x = event.clientX - (r.left + r.width / 2);
+    const y = event.clientY - (r.top + r.height / 2);
+    return { a: (Math.atan2(x, -y) * 180) / Math.PI, d: Math.hypot(x, y) / (r.width / 120) };
   };
   let drag = null;
-  dial.addEventListener('pointerdown', (event) => {
-    if (!toneActive()) return;
-    drag = { y: event.clientY, start: ui.value, moved: false };
-    dial.setPointerCapture(event.pointerId);
+  let liveTimer = null;
+  svg.addEventListener('pointerdown', (event) => {
+    if (!enabled()) return;
+    event.preventDefault();
+    const p = angleOf(event);
+    drag = { last: p.a, acc: 0, start: ui.value, moved: false };
+    toneDragging = true;
+    try { svg.setPointerCapture(event.pointerId); } catch (_) { /* con trỏ đã nhả */ }
   });
-  dial.addEventListener('pointermove', (event) => {
+  svg.addEventListener('pointermove', (event) => {
     if (!drag) return;
-    const next = Math.max(-TONE_MAX, Math.min(TONE_MAX, Math.round(drag.start + (drag.y - event.clientY) / 8)));
-    if (next !== ui.value) { drag.moved = true; setKnobUi(k, next); }
+    const p = angleOf(event);
+    if (p.d < 12) return; // quá gần tâm: góc không ổn định
+    let delta = p.a - drag.last;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    drag.last = p.a;
+    drag.acc += delta;
+    const next = clampStep(drag.start + drag.acc / 27);
+    if (next === ui.value) return;
+    drag.moved = true;
+    setKnobUi(k, next);
+    if (!liveTimer) {
+      liveTimer = setTimeout(() => {
+        liveTimer = null;
+        if (drag) applyToneValues(toneSidesFor(toneSide), currentToneValues(), true);
+      }, 90);
+    }
   });
   const endDrag = () => {
-    if (drag && drag.moved) commitKnob(k, ui.value);
+    if (!drag) return;
+    const moved = drag.moved;
     drag = null;
+    toneDragging = false;
+    clearTimeout(liveTimer);
+    liveTimer = null;
+    if (moved) commit();
   };
-  dial.addEventListener('pointerup', endDrag);
-  dial.addEventListener('pointercancel', endDrag);
-  dial.addEventListener('dblclick', () => { if (toneActive()) commitKnob(k, 0); });
-  dial.addEventListener('wheel', (event) => {
-    if (!toneActive()) return;
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
+  svg.addEventListener('dblclick', () => { if (enabled()) { setKnobUi(k, 5); commit(); } });
+  svg.addEventListener('wheel', (event) => {
+    if (!enabled()) return;
     event.preventDefault();
-    setKnobUi(k, Math.max(-TONE_MAX, Math.min(TONE_MAX, ui.value + (event.deltaY < 0 ? 1 : -1))));
+    setKnobUi(k, clampStep(ui.value + (event.deltaY < 0 ? TONE_STEP : -TONE_STEP)));
     commitLater();
   }, { passive: false });
-  dial.addEventListener('keydown', (event) => {
+  svg.addEventListener('keydown', (event) => {
     const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
-    if (!step || !toneActive()) return;
+    if (!step || !enabled()) return;
     event.preventDefault();
-    setKnobUi(k, Math.max(-TONE_MAX, Math.min(TONE_MAX, ui.value + step)));
+    setKnobUi(k, clampStep(ui.value + step * TONE_STEP));
     commitLater();
   });
-  host.querySelectorAll('.knob-steps button').forEach((btn) => btn.addEventListener('click', () => {
-    if (toneActive()) commitKnob(k, ui.value + Number(btn.dataset.step));
+  host.querySelectorAll('.tk-steps button').forEach((btn) => btn.addEventListener('click', () => {
+    if (!enabled()) return;
+    setKnobUi(k, clampStep(ui.value + Number(btn.dataset.step)));
+    commit();
   }));
   return host;
 }
 
-/* Bảng hiệu chỉnh: mỗi núm 4 hàng (Hz/Q khi tăng, Hz/Q khi giảm) × 5 mốc; cột 0 dùng chung. */
-function toneCalCell(k, dir, i, field) {
-  const step = field === 'q' ? '0.05' : '1';
-  return `<td><input type="number" inputmode="decimal" data-k="${k}" data-dir="${dir}" data-i="${i}" data-field="${field}" step="${step}" /></td>`;
+/* ---- Chọn kênh ---- */
+function toneChannelLabels() {
+  return currentTopologyMode === 1
+    ? { l: 'Kênh 1', r: 'Kênh 2', sub: 'Kênh 3' }
+    : { l: 'Trái (L)', r: 'Phải (R)' };
+}
+
+function renderToneChannelPicker() {
+  const host = document.getElementById('tone-ch');
+  if (!host) return;
+  const labels = toneChannelLabels();
+  if (!labels[toneSide]) toneSide = 'l';
+  const shownSide = toneLinked && toneSide === 'r' ? 'l' : toneSide;
+  host.querySelectorAll('button[data-side]').forEach((btn) => {
+    const side = btn.dataset.side;
+    btn.hidden = !labels[side];
+    if (labels[side]) btn.textContent = labels[side];
+    const on = side === shownSide || (toneLinked && shownSide === 'l' && side === 'r');
+    btn.classList.toggle('active', on);
+  });
+  const link = document.getElementById('tone-link');
+  if (link) link.checked = toneLinked;
+  const linkText = document.getElementById('tone-link-text');
+  if (linkText) linkText.textContent = `${labels.l} và ${labels.r} chỉnh giống nhau`;
+}
+
+/* ---- Bảng hiệu chỉnh ---- */
+function toneInput(attrs, value, step) {
+  const data = Object.entries(attrs).map(([key, v]) => `data-${key}="${v}"`).join(' ');
+  return `<input type="number" inputmode="decimal" step="${step}" ${data} value="${value}" />`;
 }
 
 function buildToneCal() {
   const host = document.getElementById('tone-cal');
   if (!host) return;
-  host.innerHTML = TONE_NAMES.map((name, k) => {
-    const rows = [['boost', '+', 'fc', 'Hz'], ['boost', '+', 'q', 'Q'], ['cut', '−', 'fc', 'Hz'], ['cut', '−', 'q', 'Q']]
-      .map(([dir, sign, field, unit]) => `<tr><th>${sign === '+' ? 'Tăng' : 'Giảm'} · ${unit}</th>${
-        dir === 'boost' ? toneCalCell(k, 'base', 0, field) : '<td class="tone-cal-same">=</td>'
-      }${[0, 1, 2, 3].map((i) => toneCalCell(k, dir, i, field)).join('')}</tr>`).join('');
-    return `<div class="tone-cal-block"><div class="tone-cal-title"><b>${name}</b> <span>${TONE_TYPES[k]}</span></div>
+  const head = `<tr><th></th>${toneCal.layout.map((_, i) => `<th>F${i}</th>`).join('')}</tr>`;
+  const layoutRows = [
+    ['Loại', (i) => `<select data-t="layout" data-i="${i}" data-f="type">${TONE_TYPES_ALLOWED.map((t) => `<option${toneCal.layout[i].type === t ? ' selected' : ''}>${t}</option>`).join('')}</select>`],
+    ['Tần số (Hz)', (i) => toneInput({ t: 'layout', i, f: 'fc' }, toneCal.layout[i].fc, 1)],
+    ['Q', (i) => toneInput({ t: 'layout', i, f: 'q' }, toneCal.layout[i].q, 0.05)],
+    ['Gain nền (dB)', (i) => toneInput({ t: 'layout', i, f: 'gain' }, toneCal.layout[i].gain, 0.5)],
+  ].map(([name, cell]) => `<tr><th>${name}</th>${toneCal.layout.map((_, i) => `<td>${cell(i)}</td>`).join('')}</tr>`).join('');
+  const recipeRows = TONE_NAMES.map((name, k) => ['boost', 'cut'].map((dir) => `<tr><th>${name} ${dir === 'boost' ? 'tăng (nấc 10)' : 'giảm (nấc 0)'}</th>${
+    toneCal[dir][k].map((v, i) => `<td class="${TONE_MAIN[k] === i ? 'tone-main' : ''}">${toneInput({ t: dir, k, i }, v, 0.5)}</td>`).join('')}</tr>`).join('')).join('');
+  const curveTables = TONE_NAMES.map((name, k) => {
+    const rows = [['boost', 'fc', 'Tăng · Hz'], ['boost', 'q', 'Tăng · Q'], ['cut', 'fc', 'Giảm · Hz'], ['cut', 'q', 'Giảm · Q']]
+      .map(([dir, f, label]) => `<tr><th>${label}</th><td class="tone-cal-same">${toneCal.layout[TONE_MAIN[k]][f]}</td>${
+        toneCal.curve[k][dir].map((p, i) => `<td>${toneInput({ t: 'curve', k, dir, i, f }, p[f], f === 'q' ? 0.05 : 1)}</td>`).join('')}</tr>`).join('');
+    return `<div class="tone-cal-sub"><b>${name}</b> · dải chính F${TONE_MAIN[k]}
       <div class="tone-cal-scroll"><table class="tone-cal-table">
-        <tr><th>Mốc núm</th>${TONE_MARKS.map((m) => `<th>${m ? `${m} dB` : '0'}</th>`).join('')}</tr>${rows}
+        <tr><th>Nấc</th><th>5</th>${[1, 2, 3, 4, 5].map((o) => `<th>${5 + o} / ${5 - o}</th>`).join('')}</tr>${rows}
       </table></div></div>`;
   }).join('');
-  host.querySelectorAll('input').forEach((input) => input.addEventListener('change', () => {
-    if (input.value.trim() === '') { refreshTone(); return; }
-    const k = Number(input.dataset.k);
-    const def = TONE_DEFAULT_CURVES[k];
-    const point = input.dataset.dir === 'base' ? toneCurves[k].base : toneCurves[k][input.dataset.dir][Number(input.dataset.i)];
-    const fallback = input.dataset.dir === 'base' ? def.base : def[input.dataset.dir][Number(input.dataset.i)];
-    Object.assign(point, cleanTonePoint({ ...point, [input.dataset.field]: input.value }, fallback));
-    saveToneCurves();
-    reapplyToneCurves();
-  }));
+  host.innerHTML = `<h4>1. Bố cục 9 dải (khi cả 3 núm ở nấc 5)</h4>
+    <div class="tone-cal-scroll"><table class="tone-cal-table">${head}${layoutRows}</table></div>
+    <h4>2. Công thức núm: dB của từng dải khi xoay hết cỡ</h4>
+    <div class="tone-cal-scroll"><table class="tone-cal-table">${head}${recipeRows}</table></div>
+    <p class="system-note">Ô tô màu là dải chính của núm. Xoay giữa chừng thì các dải đổi theo tỉ lệ. Nhiều núm cùng tác động một dải thì cộng dồn, tối đa ±12 dB.</p>
+    <h4>3. Tần số / Q của dải chính theo nấc</h4>${curveTables}
+    <p class="system-note">Cột "6 / 4" nghĩa là: hàng Tăng dùng ở nấc 6, hàng Giảm dùng ở nấc 4. Giữa 2 nấc App tự chuyển mượt.</p>`;
+  host.querySelectorAll('input, select').forEach((el) => el.addEventListener('change', () => onToneCalChange(el)));
 }
 
-/* Sau khi sửa bảng: tính lại Hz/Q cho vị trí núm hiện tại và gửi xuống mạch. */
-function reapplyToneCurves() {
+/* Sửa bảng: giữ nguyên vị trí núm của các kênh đang dùng 3 núm, tính lại EQ và gửi. */
+function onToneCalChange(el) {
+  const keep = {};
+  ['l', 'r', 'sub'].forEach((side) => {
+    const res = inferTone(side);
+    if (res.state === 'ok') keep[side] = res.values;
+  });
+  const raw = JSON.parse(JSON.stringify(toneCal));
+  const { t, k, i, f, dir } = el.dataset;
+  if (el.value.trim() !== '') {
+    if (t === 'layout') raw.layout[i][f] = f === 'type' ? el.value : Number(el.value);
+    else if (t === 'curve') raw.curve[k][dir][i][f] = Number(el.value);
+    else raw[t][k][i] = Number(el.value);
+  }
+  toneCal = sanitizeToneCal(raw);
+  saveToneCal();
+  Object.entries(keep).forEach(([side, values]) => applyToneValues([side], values, false));
+  buildToneCal();
   refreshTone();
-  if (!toneActive()) return;
-  TONE_BANDS.forEach((_, k) => applyToneBand(k, Math.round(preampBands[TONE_BANDS[k]].gain)));
-  pushEqBands(['l', 'r'], TONE_BANDS);
 }
 
 function refreshTone() {
-  const active = toneActive();
+  if (!toneUi.length) return;
+  renderToneChannelPicker();
+  const res = inferTone(toneSide);
+  const ok = res.state === 'ok';
   const off = document.getElementById('tone-off');
-  if (off) off.hidden = active;
-  document.getElementById('tone-knobs')?.classList.toggle('tone-disabled', !active);
-  toneUi.forEach((ui, k) => {
-    if (!ui.timer || !active) setKnobUi(k, active ? Math.round(preampBands[TONE_BANDS[k]].gain) : 0);
-    ui.dial.setAttribute('aria-disabled', active ? 'false' : 'true');
-  });
-  document.querySelectorAll('#tone-cal input').forEach((input) => {
-    if (document.activeElement === input) return;
-    const k = Number(input.dataset.k);
-    const point = input.dataset.dir === 'base' ? toneCurves[k].base : toneCurves[k][input.dataset.dir][Number(input.dataset.i)];
-    input.value = String(point[input.dataset.field]);
-  });
+  const offText = document.getElementById('tone-off-text');
+  const enableBtn = document.getElementById('btn-tone-enable');
+  if (off) off.hidden = ok;
+  if (offText) offText.textContent = res.state === 'custom'
+    ? 'EQ kênh này đã được chỉnh ở nơi khác nên không khớp với vị trí núm.'
+    : 'Kênh này chưa dùng 3 núm. Bật sẽ đặt lại cả 9 dải EQ của kênh theo bố cục 3 núm (phần chỉnh EQ hiện tại của kênh sẽ được thay).';
+  if (enableBtn) enableBtn.textContent = res.state === 'custom' ? 'Đặt lại 3 núm về giữa' : 'Bật 3 núm cho kênh này';
+  document.getElementById('tone-knobs')?.classList.toggle('tone-disabled', !ok);
+  if (!toneDragging) {
+    toneUi.forEach((ui, k) => {
+      if (!ui.timer) setKnobUi(k, ok ? res.values[k] : 5);
+      ui.svg.setAttribute('aria-disabled', ok ? 'false' : 'true');
+    });
+  }
 }
 
-async function setToneLayout() {
-  TONE_BANDS.forEach((band, k) => [preampBands, preampBandsR].forEach((bands) => {
-    bands[band].active = true;
-    bands[band].type = TONE_TYPES[k];
-  }));
-  TONE_BANDS.forEach((_, k) => applyToneBand(k, 0));
-  await pushEqBands(['l', 'r'], TONE_BANDS);
+function selectToneSide(side) {
+  toneSide = side;
+  refreshTone();
 }
 
-document.getElementById('btn-tone-enable')?.addEventListener('click', setToneLayout);
+document.getElementById('tone-ch')?.querySelectorAll('button[data-side]').forEach((btn) => {
+  btn.addEventListener('click', () => selectToneSide(btn.dataset.side));
+});
+document.getElementById('tone-link')?.addEventListener('change', (event) => {
+  toneLinked = event.target.checked;
+  try { localStorage.setItem(TONE_LINK_KEY, toneLinked ? '1' : '0'); } catch (_) { /* bỏ qua */ }
+  refreshTone();
+});
+document.getElementById('btn-tone-enable')?.addEventListener('click', () => {
+  applyToneValues(toneSidesFor(toneSide), [5, 5, 5], false);
+});
 document.getElementById('btn-tone-cal-default')?.addEventListener('click', () => {
-  toneCurves = cloneCurves(TONE_DEFAULT_CURVES);
-  saveToneCurves();
-  reapplyToneCurves();
+  const keep = {};
+  ['l', 'r', 'sub'].forEach((side) => {
+    const res = inferTone(side);
+    if (res.state === 'ok') keep[side] = res.values;
+  });
+  toneCal = sanitizeToneCal(TONE_DEFAULT_CAL);
+  saveToneCal();
+  Object.entries(keep).forEach(([side, values]) => applyToneValues([side], values, false));
+  buildToneCal();
+  refreshTone();
 });
 document.getElementById('btn-tone-export')?.addEventListener('click', () => {
   const box = document.getElementById('tone-export');
-  const text = JSON.stringify(toneCurves);
+  const text = JSON.stringify(toneCal);
   if (box) {
     box.hidden = false;
     box.value = text;
@@ -3928,17 +4149,40 @@ const toneKnobsHost = document.getElementById('tone-knobs');
 if (toneKnobsHost) TONE_NAMES.forEach((_, k) => toneKnobsHost.appendChild(buildToneKnob(k)));
 buildToneCal();
 
+/* EQ 9 cột của kênh Sub chỉ dùng ở chế độ 3 kênh (ở 2.1 kênh Sub cần bộ lọc cắt tần). */
+function updateSubGeq() {
+  const ui = geqUi.sub;
+  if (!ui) return;
+  const threeWay = currentTopologyMode === 1;
+  ui.toggle.hidden = !threeWay;
+  if (!threeWay) {
+    ui.card.classList.remove('geq-mode');
+    return;
+  }
+  let saved = 'graph';
+  try { saved = localStorage.getItem('eqView:sub') || 'graph'; } catch (_) { saved = 'graph'; }
+  setEqView('sub', saved);
+}
+
 const renderEqLineBase = renderEqLine;
 renderEqLine = function renderEqLineWithViews(target) {
   renderEqLineBase(target);
-  if (target === 'l' || target === 'r') {
+  if (GEQ_SIDES.includes(target)) {
     refreshGeq(target);
     refreshTone();
   }
 };
 
+const applyTopologyUiBase = applyTopologyUi;
+applyTopologyUi = function applyTopologyUiWithViews(mode) {
+  applyTopologyUiBase(mode);
+  updateSubGeq();
+  refreshTone();
+};
+
 let extStartUnlocked = false;
 try { extStartUnlocked = localStorage.getItem(EXT_STORE_KEY) === '1'; } catch (_) { extStartUnlocked = false; }
 setExtUnlocked(extStartUnlocked);
+updateSubGeq();
 GEQ_SIDES.forEach(refreshGeq);
 refreshTone();

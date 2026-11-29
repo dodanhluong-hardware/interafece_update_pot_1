@@ -4173,3 +4173,35 @@ body.preview-mode .preview-banner button { height: 28px; min-height: 0; padding:
 .tone-cal-same { opacity: 0.5; }
 .tone-cal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 #tone-export { width: 100%; min-height: 70px; margin-top: 8px; font: 12px monospace; }
+
+/* 20261129c: núm xoay SVG 0–10, chọn kênh, bảng công thức */
+.eq-view-toggle[hidden] { display: none !important; }
+.tone-ch { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 8px 0 4px; }
+.tone-ch-buttons { display: inline-flex; border: 1px solid rgba(47, 147, 132, 0.45); border-radius: 10px; overflow: hidden; }
+.tone-ch-buttons button { border: 0; border-radius: 0; margin: 0; padding: 7px 14px; background: transparent; }
+.tone-ch-buttons button[hidden] { display: none; }
+.tone-ch-buttons button.active { background: #2f9384; color: #fff; }
+.tone-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.tk { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.tk-svg { width: 132px; height: 132px; touch-action: none; cursor: grab; user-select: none; }
+.tk-svg:active { cursor: grabbing; }
+.tk-svg:focus-visible { outline: 3px solid #2f9384; outline-offset: 2px; border-radius: 50%; }
+.tk-track { fill: none; stroke: rgba(127, 140, 150, 0.25); stroke-width: 6; stroke-linecap: round; }
+.tk-arc { fill: none; stroke: #2f9384; stroke-width: 6; stroke-linecap: round; }
+.tk-arc.cut { stroke: #e07a1f; }
+.tk-tick { stroke: rgba(80, 95, 105, 0.45); stroke-width: 1.2; }
+.tk-tick.major { stroke: rgba(60, 75, 85, 0.8); stroke-width: 2; }
+.tk-num { font-size: 9px; text-anchor: middle; fill: currentColor; opacity: 0.7; }
+.tk-cap { filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.28)); }
+.tk-pointer { stroke: #1f6f63; stroke-width: 4; stroke-linecap: round; }
+.tk-name { font-weight: 700; letter-spacing: 1px; }
+.tk-value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.tk-detail { font-size: 12px; opacity: 0.75; font-variant-numeric: tabular-nums; min-height: 16px; }
+.tk-steps { display: flex; gap: 8px; }
+.tk-steps button { min-width: 44px; padding: 4px 0; font-size: 18px; line-height: 1; }
+.tone-disabled .tk-svg { opacity: 0.4; cursor: not-allowed; }
+.tone-cal h4 { margin: 14px 0 6px; font-size: 14px; }
+.tone-cal-sub { margin: 8px 0 12px; }
+.tone-cal-table select { width: 100%; min-width: 58px; }
+.tone-main input { background: rgba(47, 147, 132, 0.14); font-weight: 700; }
+@media (max-width: 480px) { .tk-svg { width: 104px; height: 104px; } .tk-value { font-size: 18px; } }

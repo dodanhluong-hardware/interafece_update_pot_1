@@ -16,7 +16,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./pwa-icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./pwa-icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=20261129-tone-curve" />
+  <link rel="stylesheet" href="./styles.css?v=20261129-tone-v3" />
 </head>
 <body class="connection-gate-active">
   <header class="topbar">
@@ -73,22 +73,24 @@
         <div class="block-grid">
           <div class="card tone-card">
             <h3>Bass · Mid · Treble</h3>
-            <p class="system-note">Chỉnh giống núm trên ampli: kéo lên / xuống trên núm, hoặc bấm − / +. Nháy đúp vào núm để về 0. Áp dụng cho kênh Trái và Phải (chế độ 3 kênh: Kênh 1 và Kênh 2).</p>
+            <div id="tone-ch" class="tone-ch">
+              <div class="tone-ch-buttons"><button type="button" data-side="l">Trái (L)</button><button type="button" data-side="r">Phải (R)</button><button type="button" data-side="sub" hidden>Kênh 3</button></div>
+              <label class="tone-link"><input id="tone-link" type="checkbox" checked /> <span id="tone-link-text">Trái và Phải chỉnh giống nhau</span></label>
+            </div>
             <div id="tone-off" class="tone-off" hidden>
-              <p>3 núm dùng dải <strong>F6, F7, F8</strong> trong EQ 9 dải của kênh Trái và Phải. Các dải này hiện đang dùng cho việc khác.</p>
-              <button id="btn-tone-enable" type="button">Bật 3 núm</button>
-              <p class="system-note">Bật sẽ thay các dải F6–F8 hiện có của kênh Trái và Phải. Dải F0–F5 giữ nguyên.</p>
+              <p id="tone-off-text"></p>
+              <button id="btn-tone-enable" type="button">Bật 3 núm cho kênh này</button>
             </div>
             <div id="tone-knobs" class="tone-knobs"></div>
-            <p class="system-note">Nghe ưng rồi bấm <strong>Lưu</strong> để ghi vào mạch.</p>
+            <p class="system-note">Xoay núm theo vòng tròn như núm ampli, hoặc bấm − / +. Nấc 5 là giữa (không đổi tiếng); nháy đúp vào núm để về 5. Tiếng đổi ngay khi đang xoay. Nghe ưng rồi bấm <strong>Lưu</strong> để ghi vào mạch.</p>
           </div>
 
           <details class="card">
-            <summary>Hiệu chỉnh núm (tần số, Q)</summary>
+            <summary>Hiệu chỉnh núm</summary>
             <div id="tone-cal" class="tone-cal"></div>
             <div class="tone-cal-actions"><button id="btn-tone-cal-default" type="button">Về mặc định</button><button id="btn-tone-export" type="button">Xuất bảng</button></div>
             <textarea id="tone-export" readonly hidden></textarea>
-            <p class="system-note">Mỗi mốc núm có tần số (Hz) và Q cố định; giữa 2 mốc App tự chuyển mượt. Hàng <strong>Tăng</strong> dùng khi núm trên 0, hàng <strong>Giảm</strong> khi núm dưới 0, cột 0 dùng chung. Q nhỏ: rộng, êm; Q lớn: gọn, nổi rõ. Shelf (Bass, Treble) Q trên 1 dễ rè khi mở to. Bảng sửa ở đây chỉ lưu trên điện thoại này; bấm <strong>Xuất bảng</strong> để lấy mã gửi cập nhật App cho mọi khách.</p>
+            <p class="system-note">Bảng sửa ở đây chỉ lưu trên điện thoại này. Bấm <strong>Xuất bảng</strong> để lấy mã, gửi cập nhật App cho mọi khách. Shelf (LS, HS) với Q trên 1 dễ rè khi mở to.</p>
           </details>
         </div>
       </section>
@@ -628,6 +630,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=20261129-tone-curve"></script>
+  <script src="./app.js?v=20261129-tone-v3"></script>
 </body>
 </html>
