@@ -4877,6 +4877,14 @@ const FX_CODE_HASHES = {
 };
 const pct = (x) => `${x}%`;
 const FX_DEFS = [
+  { id: 'llc', title: 'Low Level Compressor (nâng tiếng nhỏ)', on: 'llcOn',
+    desc: 'Nâng các đoạn nhạc nhỏ dưới ngưỡng lên, tối đa bằng Mức nâng; đoạn to giữ nguyên. Nghe nhỏ vẫn rõ chi tiết.',
+    sliders: [
+      { key: 'llcThr', label: 'Ngưỡng', min: -96, max: 0, step: 1, scale: 100, fmt: (x) => `${x} dB`.replace('-', '−') },
+      { key: 'llcGain', label: 'Mức nâng', min: 0, max: 48, step: 0.5, scale: 100, fmt: (x) => `+${x.toFixed(1)} dB` },
+      { key: 'llcAtk', label: 'Attack', min: 1, max: 500, step: 1, fmt: (x) => `${x} ms` },
+      { key: 'llcRel', label: 'Release', min: 10, max: 2000, step: 10, fmt: (x) => `${x} ms` }],
+    defaults: { llcThr: -4000, llcGain: 1200, llcAtk: 10, llcRel: 200 } },
   { id: 'vb', title: 'Virtual Bass (bass ảo)', on: 'vbOn',
     desc: 'Tạo hài âm của dải bass sâu để loa nhỏ nghe như có bass sâu hơn. Tần số cắt: phần bass dưới mức này được "dựng lại" bằng hài âm.',
     checks: [{ key: 'vbEnh', label: 'Chế độ tăng cường' }],
@@ -4891,14 +4899,6 @@ const FX_DEFS = [
       { key: 'excDry', label: 'Tiếng gốc', min: 0, max: 100, step: 1, fmt: pct },
       { key: 'excWet', label: 'Hài âm', min: 0, max: 100, step: 1, fmt: pct }],
     defaults: { excCut: 3000, excDry: 100, excWet: 30 } },
-  { id: 'llc', title: 'Low Level Compressor (nâng tiếng nhỏ)', on: 'llcOn',
-    desc: 'Nâng các đoạn nhạc nhỏ dưới ngưỡng lên, tối đa bằng Mức nâng; đoạn to giữ nguyên. Nghe nhỏ vẫn rõ chi tiết.',
-    sliders: [
-      { key: 'llcThr', label: 'Ngưỡng', min: -96, max: 0, step: 1, scale: 100, fmt: (x) => `${x} dB`.replace('-', '−') },
-      { key: 'llcGain', label: 'Mức nâng', min: 0, max: 48, step: 0.5, scale: 100, fmt: (x) => `+${x.toFixed(1)} dB` },
-      { key: 'llcAtk', label: 'Attack', min: 1, max: 500, step: 1, fmt: (x) => `${x} ms` },
-      { key: 'llcRel', label: 'Release', min: 10, max: 2000, step: 10, fmt: (x) => `${x} ms` }],
-    defaults: { llcThr: -4000, llcGain: 1200, llcAtk: 10, llcRel: 200 } },
   { id: 'td', title: '3D (mở rộng âm trường)', on: 'tdOn',
     desc: 'Mở rộng âm trường trái/phải cho nhạc stereo (không tác dụng với nguồn mono).',
     sliders: [{ key: 'tdInt', label: 'Cường độ', min: 0, max: 100, step: 1, fmt: pct }],
@@ -4928,7 +4928,7 @@ function fxTryCode(text) {
   ids.forEach((id) => fxUnlocked.add(id));
   fxSave();
   if (extCodeInput) extCodeInput.value = '';
-  if (extMsg) { extMsg.hidden = false; extMsg.textContent = `Đã mở: ${ids.map((id) => FX_NAMES[id]).join(', ')}.`; }
+  if (extMsg) { extMsg.hidden = false; extMsg.textContent = `Đã mở: ${ids.map((id) => FX_NAMES[id]).join(', ')} (ở tab Xử lý nhạc).`; }
   renderFxUi();
   return true;
 }
@@ -4937,12 +4937,14 @@ function buildFxCards() {
   const host = document.getElementById('fx-cards');
   if (!host || host.childElementCount) return;
   FX_DEFS.forEach((d) => {
-    const card = document.createElement('div');
-    card.className = 'card fx-card';
+    const card = document.createElement('details');
+    card.className = 'card fx-card music-card';
     card.id = `fx-${d.id}-card`;
     card.hidden = true;
-    card.innerHTML = `<h3>${d.title}</h3><p class="system-note fx-note"></p><div class="fx-body">`
-      + `<label class="ext-check"><input type="checkbox" class="fx-on" /> Bật</label>`
+    card.innerHTML = `<summary><span class="music-title">${d.title}</span><span class="fx-badge" hidden>Đang bật</span>`
+      + `<button type="button" class="tiny-toggle fx-on" aria-pressed="false" aria-label="Bật tắt ${FX_NAMES[d.id]}"><span class="tiny-toggle-knob" aria-hidden="true"></span></button></summary>`
+      + `<p class="system-note fx-note"></p><div class="fx-body">`
+      + `<p class="system-note fx-warn" hidden></p>`
       + (d.checks || []).map((c) => `<label class="ext-check"><input type="checkbox" data-fx-key="${c.key}" /> ${c.label}</label>`).join('')
       + '<div class="ext-sliders"></div>'
       + '<div class="tone-cal-actions"><button type="button" class="fx-default">Về mặc định</button></div>'
@@ -4955,7 +4957,12 @@ function buildFxCards() {
       ui.sliders[o.key] = { scale, ...extSlider(sliderHost, { ...o, onInput: (x) => sendExt(o.key, x * scale) }) };
     });
     ui.on = card.querySelector('.fx-on');
-    ui.on.addEventListener('change', (e) => sendExt(d.on, e.target.checked ? 1 : 0, 0));
+    ui.on.addEventListener('click', (e) => {
+      e.preventDefault(); // công tắc nằm trên tiêu đề: bấm không gập/mở khung
+      sendExt(d.on, ui.on.getAttribute('aria-pressed') === 'true' ? 0 : 1, 0);
+      renderFxUi();
+    });
+    card.addEventListener('toggle', () => { if (card.open) renderFxUi(); });
     card.querySelectorAll('[data-fx-key]').forEach((box) => {
       ui.checks[box.dataset.fxKey] = box;
       box.addEventListener('change', (e) => sendExt(box.dataset.fxKey, e.target.checked ? 1 : 0, 0));
@@ -4966,6 +4973,12 @@ function buildFxCards() {
     });
     fxUi[d.id] = ui;
   });
+}
+
+/* Kênh 1/2 ở chế độ 3 kênh đang lấy nguồn mono: 3D không mở rộng được. */
+function fxMonoOutputs() {
+  if (currentTopologyMode !== 1) return [];
+  return [1, 2].filter((n) => document.getElementById(`output-source-${n}`)?.value === '0');
 }
 
 function renderFxUi() {
@@ -4983,9 +4996,12 @@ function renderFxUi() {
   }
   if (lockRow) {
     lockRow.hidden = !fxUnlocked.size;
-    lockRow.querySelector('#fx-lock-text').textContent = `Đã mở hiệu ứng: ${[...fxUnlocked].map((id) => FX_NAMES[id]).join(', ')} (ô bên dưới).`;
+    lockRow.querySelector('#fx-lock-text').textContent = `Đã mở hiệu ứng: ${[...fxUnlocked].map((id) => FX_NAMES[id]).join(', ')} (ở tab Xử lý nhạc).`;
   }
   const ok = extSupported() && !!extState && !!extState.fxOk;
+  const host = document.getElementById('fx-cards');
+  if (host) host.hidden = !fxUnlocked.size;
+  const mono = fxMonoOutputs();
   const noteText = !connected ? 'Kết nối thiết bị để chỉnh hiệu ứng.'
     : !fxSupported() ? 'Firmware trên máy này chưa hỗ trợ hiệu ứng này (cần bản VOL-FX-131 trở lên).'
       : 'Đang đọc thông số hiệu ứng từ máy...';
@@ -4997,8 +5013,14 @@ function renderFxUi() {
     note.hidden = ok;
     note.textContent = noteText;
     ui.card.querySelector('.fx-body').hidden = !ok;
+    const on = ok && !!extState[d.on];
+    ui.on.disabled = !ok;
+    ui.on.setAttribute('aria-pressed', String(on));
+    ui.card.querySelector('.fx-badge').hidden = !on;
+    const warn = ui.card.querySelector('.fx-warn');
+    warn.hidden = d.id !== 'td' || !mono.length;
+    if (!warn.hidden) warn.textContent = `Kênh ${mono.join(', ')} đang lấy nguồn mono (L+R) nên 3D không có tác dụng ở ${mono.length > 1 ? 'các kênh này' : 'kênh này'}.`;
     if (!ok) return;
-    ui.on.checked = !!extState[d.on];
     Object.entries(ui.checks).forEach(([k, box]) => { box.checked = !!extState[k]; });
     Object.entries(ui.sliders).forEach(([k, sl]) => sl.set(extState[k] / sl.scale));
   });
@@ -5030,3 +5052,43 @@ function renderFxUi() {
   };
 }
 renderFxUi();
+/* ===== 20261130 UX: tab Xử lý nhạc, nhãn "Đang bật", cảnh báo CPU / chạm trần ===== */
+document.querySelector('.tab[data-panel="music"]')?.addEventListener('click', () => renderFxUi());
+[['dyn-eq-toggle', '.music-dyn'], ['drc-toggle', '.music-drc']].forEach(([id, sel]) => {
+  const btn = document.getElementById(id);
+  const badge = document.querySelector(`${sel} .fx-badge`);
+  if (!btn || !badge) return;
+  const sync = () => { badge.hidden = btn.getAttribute('aria-pressed') !== 'true'; };
+  new MutationObserver(sync).observe(btn, { attributes: true, attributeFilter: ['aria-pressed'] });
+  sync();
+});
+const METER_CPU_WARN = 80;
+const METER_CLIP_HOLD_MS = 3000;
+let meterClipAt = 0;
+let meterClipNames = '';
+{
+  const baseRenderMeter = renderOutputMeter;
+  renderOutputMeter = function (...args) {
+    const r = baseRenderMeter(...args);
+    const warn = document.getElementById('meter-warn');
+    if (!warn) return r;
+    const now = Date.now();
+    const lv = now - meterState.levelsAt < METER_STALE_MS ? meterState.levels : null;
+    const msgs = [];
+    if (lv && lv.cpu != null && lv.cpu > METER_CPU_WARN) {
+      msgs.push('CPU cao: bật thêm hiệu ứng dễ gây rè hoặc ngắt tiếng, nên tắt bớt hiệu ứng ở tab Xử lý nhạc.');
+    }
+    if (lv && (lv.flags & 7)) {
+      meterClipAt = now;
+      meterClipNames = [...document.querySelectorAll('#meter-rows .meter-name')]
+        .filter((_, i) => lv.flags & (1 << i)).map((e) => e.textContent).join(', ');
+    }
+    // giữ cảnh báo vài giây để kịp đọc, vì cờ chạm trần chỉ bật trong từng gói đo
+    if (now - meterClipAt < METER_CLIP_HOLD_MS) {
+      msgs.push(`${meterClipNames} chạm trần 0 dBFS (méo tiếng): giảm Boost, âm lượng hoặc EQ của kênh đó.`);
+    }
+    warn.hidden = !msgs.length;
+    warn.textContent = msgs.join(' ');
+    return r;
+  };
+}
