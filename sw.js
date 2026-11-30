@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dsp-interface-pot-v84-zoom1-20261130';
+const CACHE_NAME = 'dsp-interface-pot-v85-theme2-20261130';
 const ASSETS = [
   './',
   './index.html',
