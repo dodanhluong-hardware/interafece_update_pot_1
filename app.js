@@ -3520,8 +3520,6 @@ function setExtUnlocked(on) {
   if (tonePanel) tonePanel.hidden = !on;
   const cfgCard = document.getElementById('cfg-card');
   if (cfgCard) cfgCard.hidden = !on;
-  const meterCard = document.getElementById('meter-card');
-  if (meterCard) meterCard.hidden = !on;
   const entry = document.getElementById('ext-entry');
   const unlocked = document.getElementById('ext-unlocked');
   if (entry) entry.hidden = on;
@@ -3534,7 +3532,7 @@ function setExtUnlocked(on) {
 
 function tryExtUnlock() {
   if (!extCodeInput) return;
-  if (fxTryCode(extCodeInput.value)) return;
+  if (fxTryCode(extCodeInput.value) || gainTryCode(extCodeInput.value)) return;
   const ok = extCodeHash(extCodeInput.value) === EXT_CODE_HASH;
   if (extMsg) {
     extMsg.hidden = ok;
@@ -5047,7 +5045,6 @@ function renderFxUi() {
   };
   const baseSetExt2 = setExtUnlocked;
   setExtUnlocked = function (on) {
-    if (!on) { fxUnlocked.clear(); fxSave(); } // "Khóa lại" khóa luôn hiệu ứng
     baseSetExt2(on);
   };
 }
@@ -5091,4 +5088,42 @@ let meterClipNames = '';
     warn.textContent = msgs.join(' ');
     return r;
   };
+}
+/* ===== 20261130: mã open-gain mở Mức ra 3 kênh (Boost, CPU) và Nén mic ===== */
+const GAIN_CODE_HASH = 0x398023f2; // extCodeHash('open-gain')
+const GAIN_STORE_KEY = 'spGainUnlocked';
+
+function setGainUnlocked(on) {
+  const meterCard = document.getElementById('meter-card');
+  if (meterCard) meterCard.hidden = !on;
+  try {
+    if (on) localStorage.setItem(GAIN_STORE_KEY, '1'); else localStorage.removeItem(GAIN_STORE_KEY);
+  } catch (_) { /* chỉ mở trong phiên này */ }
+  const entry = document.getElementById('ext-entry');
+  let row = document.getElementById('gain-lock-row');
+  if (!row && entry) {
+    row = document.createElement('div');
+    row.id = 'gain-lock-row';
+    row.innerHTML = '<p class="system-note">Đã mở <strong>Mức ra 3 kênh</strong> (Boost, CPU) trong tab này và <strong>Nén mic</strong> ở tab Mic.</p>'
+      + '<button type="button" id="btn-gain-lock">Khóa Boost</button>';
+    entry.parentNode.insertBefore(row, document.getElementById('ext-unlocked'));
+    row.querySelector('button').addEventListener('click', () => setGainUnlocked(false));
+  }
+  if (row) row.hidden = !on;
+  renderExtUi(); // ô Boost và Nén mic đi theo ô Mức ra 3 kênh
+  meterTick();
+}
+
+function gainTryCode(text) {
+  if (extCodeHash(text) !== GAIN_CODE_HASH) return false;
+  if (extCodeInput) extCodeInput.value = '';
+  if (extMsg) { extMsg.hidden = false; extMsg.textContent = 'Đã mở: Boost, Mức ra 3 kênh, Nén mic.'; }
+  setGainUnlocked(true);
+  return true;
+}
+
+{
+  let start = false;
+  try { start = localStorage.getItem(GAIN_STORE_KEY) === '1'; } catch (_) { /* bỏ qua */ }
+  setGainUnlocked(start);
 }
