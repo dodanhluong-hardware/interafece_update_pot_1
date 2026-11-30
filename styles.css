@@ -4240,3 +4240,5 @@ body.cfg-busy .layout { pointer-events: none; opacity: 0.72; }
 .ext-check { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 .boost-warn { color: #c2410c; }
 @media (max-width: 480px) { .ext-slider { grid-template-columns: 90px 1fr 64px; } }
+/* 20261130: EQ động + DRC chuyển sang Hệ thống, chiếm hết bề ngang như ở tab Kênh */
+#system details.card { grid-column: 1 / -1; }
