@@ -4679,6 +4679,7 @@ const FX_EXT_ID = {
 const EXT_ID = { musicBoost: 2, micBoost: 3, compOn: 0x10, compThr: 0x11, compRatio: 0x12, compAtk: 0x13, compRel: 0x14, compPre: 0x15, ...FX_EXT_ID };
 const MICCOMP_DEFAULT = { on: 1, thr: -1800, ratio: 6, atk: 1, rel: 220, pre: 194 };
 let extState = null;
+let extFxEarly = null;
 
 function extSupported() {
   return !!(firmwareCapabilities & DSP_CAP_EXT_CONFIG);
@@ -4688,8 +4689,8 @@ function parseExtSnapshot(bytes) {
   if (bytes.length < 20) return false;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes[3] === 1) {
-    if (!extState) return false;
-    Object.assign(extState, {
+    // Trang 1 tới trước trang 0: giữ riêng, trang 0 sẽ gộp vào.
+    Object.assign(extState || (extFxEarly = {}), {
       fxOk: true,
       vbOn: bytes[4] & 1, vbEnh: (bytes[4] >> 1) & 1, excOn: (bytes[4] >> 2) & 1,
       llcOn: (bytes[4] >> 3) & 1, tdOn: (bytes[4] >> 4) & 1,
@@ -4698,10 +4699,11 @@ function parseExtSnapshot(bytes) {
       llcThr: v.getInt16(12, true), llcGain: v.getInt16(14, true),
       llcAtk: v.getUint16(16, true), llcRel: v.getUint16(18, true),
     });
-    return true;
+    return !!extState;
   }
   if (bytes[3] !== 0) return false;
-  const fxKeep = extState && extState.fxOk ? Object.fromEntries(Object.keys(FX_EXT_ID).concat('fxOk').map((k) => [k, extState[k]])) : {};
+  const fxKeep = extState && extState.fxOk ? Object.fromEntries(Object.keys(FX_EXT_ID).concat('fxOk').map((k) => [k, extState[k]])) : (extFxEarly || {});
+  extFxEarly = null;
   extState = { ...fxKeep,
     musicBoost: v.getInt16(4, true), micBoost: v.getInt16(6, true),
     compOn: bytes[8], compRatio: bytes[9], compThr: v.getInt16(10, true),
@@ -4857,6 +4859,7 @@ function renderExtUi() {
   const baseDisc = applyBleDisconnectedState;
   applyBleDisconnectedState = function (...args) {
     extState = null;
+    extFxEarly = null;
     const r = baseDisc(...args);
     renderExtUi();
     return r;
@@ -4911,6 +4914,12 @@ function fxSave() {
     if (fxUnlocked.size) localStorage.setItem(FX_STORE_KEY, JSON.stringify([...fxUnlocked]));
     else localStorage.removeItem(FX_STORE_KEY);
   } catch (_) { /* chỉ mở trong phiên này */ }
+}
+
+const DSP_CAP_MUSIC_FX = 1 << 8;
+let fxRetry = 0;
+function fxSupported() {
+  return !!(firmwareCapabilities & DSP_CAP_MUSIC_FX);
 }
 
 function fxTryCode(text) {
@@ -4977,14 +4986,16 @@ function renderFxUi() {
     lockRow.querySelector('#fx-lock-text').textContent = `Đã mở hiệu ứng: ${[...fxUnlocked].map((id) => FX_NAMES[id]).join(', ')} (ô bên dưới).`;
   }
   const ok = extSupported() && !!extState && !!extState.fxOk;
+  const noteText = !connected ? 'Kết nối thiết bị để chỉnh hiệu ứng.'
+    : !fxSupported() ? 'Firmware trên máy này chưa hỗ trợ hiệu ứng này (cần bản VOL-FX-131 trở lên).'
+      : 'Đang đọc thông số hiệu ứng từ máy...';
   FX_DEFS.forEach((d) => {
     const ui = fxUi[d.id];
     if (!ui) return;
     ui.card.hidden = !fxUnlocked.has(d.id);
     const note = ui.card.querySelector('.fx-note');
     note.hidden = ok;
-    note.textContent = !connected ? 'Kết nối thiết bị để chỉnh hiệu ứng.'
-      : 'Firmware trên máy này chưa hỗ trợ hiệu ứng này (cần bản VOL-FX-130 trở lên).';
+    note.textContent = noteText;
     ui.card.querySelector('.fx-body').hidden = !ok;
     if (!ok) return;
     ui.on.checked = !!extState[d.on];
@@ -4998,6 +5009,18 @@ function renderFxUi() {
   renderExtUi = function (...args) {
     const r = baseRenderExt(...args);
     renderFxUi();
+    return r;
+  };
+  const baseParse = parseExtSnapshot;
+  parseExtSnapshot = function (bytes) {
+    if (!extState) fxRetry = 0; // kết nối mới
+    const r = baseParse(bytes);
+    if (r && bytes[3] === 0 && fxSupported() && !extState.fxOk) {
+      // Máy có hiệu ứng nhưng chưa thấy trang 1: hỏi lại (tối đa 3 lần).
+      setTimeout(() => {
+        if (connected && extState && !extState.fxOk && fxRetry < 3) { fxRetry++; sendTx('ext-get'); }
+      }, 1000);
+    }
     return r;
   };
   const baseSetExt2 = setExtUnlocked;
